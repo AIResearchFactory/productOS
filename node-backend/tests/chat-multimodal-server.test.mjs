@@ -4,6 +4,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import http from 'node:http';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
@@ -373,6 +375,60 @@ process.stdin.on('end', () => {
 
   const tmpEntries = await fs.readdir(path.join(project.path, '.metadata', '.tmp-chat')).catch(() => []);
   assert.equal(tmpEntries.length, 0);
+});
+
+test('switching away cancels an admitted chat send even if the project is reactivated before handoff', async () => {
+  const { baseUrl } = await startTestServer();
+  const post = (route, body) => fetch(`${baseUrl}${route}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const createA = await post('/api/projects/create', { name: 'Outgoing Project' });
+  assert.equal(createA.status, 200);
+  const project = await createA.json();
+  const body = JSON.stringify({
+    project_id: project.id,
+    messages: [{
+      role: 'user',
+      content: 'Analyze image',
+      attachments: [{
+        name: 'pending.png',
+        mimeType: 'image/png',
+        dataUrl: `data:image/png;base64,${PNG_BYTES.toString('base64')}`,
+      }],
+    }],
+  });
+  const pending = http.request(`${baseUrl}/api/chat/send`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(body),
+      Expect: '100-continue',
+    },
+  });
+  const response = once(pending, 'response');
+  response.catch(() => {});
+  try {
+    const admitted = once(pending, 'continue');
+    pending.flushHeaders();
+    await admitted;
+
+    // Creating a second project switches away while the send is still reading its body.
+    const createB = await post('/api/projects/create', { name: 'Incoming Project' });
+    assert.equal(createB.status, 200);
+    const stale = await post('/api/chat/send', JSON.parse(body));
+
+    const reactivate = await post('/api/projects/active', { projectId: project.id });
+    assert.equal(reactivate.status, 200);
+    pending.end(body);
+    const [res] = await response;
+    res.resume();
+    assert.equal(res.statusCode, 409);
+    assert.equal(stale.status, 409);
+  } finally {
+    pending.destroy();
+  }
 });
 
 test('overlapping project switches serialize cleanup and clean intervening active project', async () => {

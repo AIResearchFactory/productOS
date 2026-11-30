@@ -72,7 +72,7 @@ const MAX_LOG_BUFFER = 50;
 const approvedSavePaths = new Map(); // resolved path -> expiresAt ms
 const SAVE_PATH_APPROVAL_TTL_MS = 5 * 60 * 1000;
 const BIND_HOST = process.env.PRODUCTOS_BIND_HOST || '127.0.0.1';
-let currentActiveProjectId = null;
+let activeProjectContext = { projectId: null };
 let projectActivationQueue = Promise.resolve();
 let isShuttingDown = false;
 let shutdownPromise = null;
@@ -94,9 +94,11 @@ function enqueueProjectActivation(task) {
 }
 
 async function switchActiveProjectContext(nextProjectId) {
-  if (!nextProjectId) return;
-  if (currentActiveProjectId && currentActiveProjectId !== nextProjectId) {
-    const previousProjectId = currentActiveProjectId;
+  if (!nextProjectId || activeProjectContext.projectId === nextProjectId) return;
+  const previousProjectId = activeProjectContext.projectId;
+  // Invalidate pending sends synchronously before stopping runs or sweeping files.
+  activeProjectContext = { projectId: nextProjectId };
+  if (previousProjectId) {
     if (orchestrator.isAgentRunning(previousProjectId)) {
       await orchestrator.stopExecution(previousProjectId).catch(() => { });
     }
@@ -110,7 +112,6 @@ async function switchActiveProjectContext(nextProjectId) {
       console.error('[node-backend] Failed to clean temp attachments on project switch:', cleanupResult.error?.code || cleanupResult.failures?.length || 'unknown');
     }
   }
-  currentActiveProjectId = nextProjectId;
 }
 
 async function activateProject(projectId, { suppressWatcherError = false } = {}) {
@@ -1437,8 +1438,8 @@ async function handleRequest(req, res) {
       }
       await cleanupProjectTempAttachments(projectId, targetProj?.path).catch(() => { });
       await enqueueProjectActivation(async () => {
-        if (currentActiveProjectId === projectId) {
-          currentActiveProjectId = null;
+        if (activeProjectContext.projectId === projectId) {
+          activeProjectContext = { projectId: null };
         }
         watcherService.unwatchProject(projectId);
       });
@@ -2226,6 +2227,7 @@ async function handleRequest(req, res) {
       if (isShuttingDown) {
         return sendError(res, 503, 'Server is shutting down');
       }
+      const admittedContext = activeProjectContext;
       const { promise } = trackMediaOperation(async (signal) => {
         const abortRead = () => {
           if (!req.complete) {
@@ -2247,6 +2249,18 @@ async function handleRequest(req, res) {
             err.statusCode = 503;
             throw err;
           }
+          const projectId = body.project_id || body.projectId;
+          // Check at handoff: runAgentLoop registers the run before its first await.
+          // The context identity also detects switching away and back during admission.
+          const activeProjectId = activeProjectContext.projectId;
+          if (projectId && (
+            (activeProjectId && projectId !== activeProjectId) ||
+            (projectId === admittedContext.projectId && admittedContext !== activeProjectContext)
+          )) {
+            const err = new Error('Chat project is no longer active');
+            err.statusCode = 409;
+            throw err;
+          }
           const provider = body.provider_type || body.providerType || settings.activeProvider || settings.active_provider || 'hostedApi';
           const started = Date.now();
           track('agent.run.started', { provider, source: body.skill_id || body.skillId ? 'skill' : 'chat' }, settings);
@@ -2254,7 +2268,7 @@ async function handleRequest(req, res) {
             const result = await orchestrator.runAgentLoop({
               messages: body.messages,
               systemPrompt: body.system_prompt || body.systemPrompt,
-              projectId: body.project_id || body.projectId,
+              projectId,
               skillId: body.skill_id || body.skillId,
               skillParams: body.skill_params || body.skillParams,
               providerType: provider,
