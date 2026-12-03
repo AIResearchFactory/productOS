@@ -2754,8 +2754,9 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
         return;
       }
 
-      if (pendingIdleEventRef.current?.runId === runId) {
-        const pendingIdle = pendingIdleEventRef.current;
+      const pendingIdle = pendingIdleEventRef.current?.runId === runId ? pendingIdleEventRef.current : null;
+      const hasCompletionEvidence = Boolean(pendingIdle?.payload?.result || pendingIdle?.payload?.chatFileName);
+      if (pendingIdle && hasCompletionEvidence) {
         pendingIdleEventRef.current = null;
         if (activeSendRequestRef.current === runId) {
           activeSendRequestRef.current = null;
