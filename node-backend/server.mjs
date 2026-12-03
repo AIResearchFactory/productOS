@@ -77,6 +77,7 @@ let projectActivationQueue = Promise.resolve();
 let isShuttingDown = false;
 let shutdownPromise = null;
 const activeMediaOperations = new Map(); // Promise -> AbortController
+const deletingProjects = new Set(); // projectIds with deletion in progress
 
 function trackMediaOperation(fn) {
   const controller = new AbortController();
@@ -1432,19 +1433,25 @@ async function handleRequest(req, res) {
     if (req.method === 'DELETE' && url.pathname === '/api/projects/delete') {
       const projectId = url.searchParams.get('project_id');
       if (!projectId) return sendError(res, 400, 'project_id is required');
-      const targetProj = await getProjectById(projectId).catch(() => null);
-      if (orchestrator.isAgentRunning(projectId)) {
-        await orchestrator.stopExecution(projectId).catch(() => { });
+      deletingProjects.add(projectId); // mark before checking runs so new chat sends are rejected
+      try {
+        const targetProj = await getProjectById(projectId).catch(() => null);
+        await enqueueProjectActivation(async () => {
+          if (activeProjectContext.projectId === projectId) {
+            activeProjectContext = { projectId: null };
+          }
+          watcherService.unwatchProject(projectId);
+          if (orchestrator.isAgentRunning(projectId)) {
+            await orchestrator.stopExecution(projectId).catch(() => { });
+          }
+          await orchestrator.waitForProjectRuns(projectId, { timeoutMs: 5000 }).catch(() => { });
+        });
+        await cleanupProjectTempAttachments(projectId, targetProj?.path).catch(() => { });
+        closeDatabase(projectId);
+        await deleteProject(projectId);
+      } finally {
+        deletingProjects.delete(projectId);
       }
-      await cleanupProjectTempAttachments(projectId, targetProj?.path).catch(() => { });
-      await enqueueProjectActivation(async () => {
-        if (activeProjectContext.projectId === projectId) {
-          activeProjectContext = { projectId: null };
-        }
-        watcherService.unwatchProject(projectId);
-      });
-      closeDatabase(projectId);
-      await deleteProject(projectId);
       broadcast('project-removed', { project_id: projectId });
       track('project.deleted', { source: 'api' }, await readGlobalSettings());
       return sendNoContent(res, 200);
@@ -2250,6 +2257,11 @@ async function handleRequest(req, res) {
             throw err;
           }
           const projectId = body.project_id || body.projectId;
+          if (projectId && deletingProjects.has(projectId)) {
+            const err = new Error('Chat project is being deleted');
+            err.statusCode = 409;
+            throw err;
+          }
           // Check at handoff: runAgentLoop registers the run before its first await.
           // The context identity also detects switching away and back during admission.
           const activeProjectId = activeProjectContext.projectId;
