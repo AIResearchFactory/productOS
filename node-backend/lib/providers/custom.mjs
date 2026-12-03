@@ -209,7 +209,8 @@ export function extractTextFromJsonLine(parsed) {
     eventType === 'tool_use' ||
     eventType === 'tool_result' ||
     eventType === 'thinking' ||
-    eventType === 'reasoning'
+    eventType === 'reasoning' ||
+    eventType === 'error'
   ) {
     return '';
   }

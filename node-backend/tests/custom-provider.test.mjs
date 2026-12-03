@@ -279,6 +279,9 @@ test('extractTextFromJsonLine ignores echoed user/system/init/tool events while 
   assert.strictEqual(extractTextFromJsonLine({ type: 'init', content: 'startup' }), '');
   assert.strictEqual(extractTextFromJsonLine({ type: 'tool_use', content: 'calling tool' }), '');
   assert.strictEqual(extractTextFromJsonLine({ type: 'tool_result', content: 'raw tool output' }), '');
+  assert.strictEqual(extractTextFromJsonLine({ type: 'error', message: 'Authorization Bearer sk-secret failed' }), '');
+  assert.strictEqual(extractTextFromJsonLine({ type: 'error', content: 'boom' }), '');
+  assert.strictEqual(extractTextFromJsonLine({ type: 'assistant', message: 'hi' }), 'hi');
   assert.strictEqual(extractTextFromJsonLine({ type: 'message', role: 'assistant', content: 'Real reply', delta: true }), 'Real reply');
 
   assert.strictEqual(isJsonStreamEvent({ type: 'init', session_id: 's1' }), true);
