@@ -356,6 +356,8 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
     text: string;
     attachments?: ChatImageAttachmentPayload[];
   }>>([]);
+  const messageQueueRef = useRef(messageQueue);
+  messageQueueRef.current = messageQueue;
   const [activeProvider, setActiveProvider] = useState<ProviderType>('hostedApi');
   const [activeSkillId, setActiveSkillId] = useState<string | undefined>(undefined);
   const [activeSkillParams, _setActiveSkillParams] = useState<Record<string, string> | undefined>(undefined);
@@ -2849,7 +2851,10 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
               timestamp: new Date(),
               status: 'success' as const
             }));
-            setMessages(restored);
+            setMessages(prev => {
+              const queuedIds = new Set(messageQueueRef.current.map(q => q.id));
+              return [...restored, ...prev.filter(m => queuedIds.has(m.id))];
+            });
             restoredFromHistory = true;
           }
         }
@@ -3157,10 +3162,16 @@ CRITICAL TARGETING INSTRUCTION:
             };
           } else if (isBackgroundRunRef.current) {
             isBackgroundRunRef.current = false;
-            isLoadingRef.current = false;
-            setIsLoading(false);
             const idleRunId = runIdRef.current;
-            await reconcileBackgroundCompletionRef.current(payload, idleRunId);
+            try {
+              await reconcileBackgroundCompletionRef.current(payload, idleRunId);
+            } finally {
+              // Only release loading if no new run took over while reconciling.
+              if (!isBackgroundRunRef.current && activeSendRequestRef.current === null) {
+                isLoadingRef.current = false;
+                setIsLoading(false);
+              }
+            }
           }
         }
       });
