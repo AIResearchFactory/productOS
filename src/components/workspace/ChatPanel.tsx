@@ -389,6 +389,7 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
   const runIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const activeAssistantMessageIdRef = useRef<number | null>(null);
+  const activeUserMessageIdRef = useRef<number | null>(null);
   const activeSendRequestRef = useRef<number | null>(null);
   const isBackgroundRunRef = useRef(false);
   const pendingIdleEventRef = useRef<{ runId: number; payload: any } | null>(null);
@@ -525,6 +526,7 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
       abortControllerRef.current = null;
     }
     activeAssistantMessageIdRef.current = null;
+    activeUserMessageIdRef.current = null;
 
     if (isLoadingRef.current) {
       try {
@@ -1566,6 +1568,7 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
         abortControllerRef.current = null;
       }
       activeAssistantMessageIdRef.current = null;
+      activeUserMessageIdRef.current = null;
 
       const sessionDate = payload.timestamp ? new Date(payload.timestamp) : new Date();
       const restored = payload.messages.map((msg, index) => ({
@@ -1764,6 +1767,7 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
       abortControllerRef.current = null;
     }
     activeAssistantMessageIdRef.current = null;
+    activeUserMessageIdRef.current = null;
     try {
       await appApi.stopAgentExecution(activeProject?.id);
       setIsLoading(false);
@@ -2523,6 +2527,7 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
       const targetAssistantMsgId: number = Date.now() + 1;
       assistantMessageId = targetAssistantMsgId;
       activeAssistantMessageIdRef.current = targetAssistantMsgId;
+      activeUserMessageIdRef.current = userMessageId;
       setMessages(prev => [...prev, {
         id: targetAssistantMsgId,
         role: 'assistant',
@@ -2814,6 +2819,9 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
         if (assistantMessageId && activeAssistantMessageIdRef.current === assistantMessageId) {
           activeAssistantMessageIdRef.current = null;
         }
+        if (activeUserMessageIdRef.current === userMessageId) {
+          activeUserMessageIdRef.current = null;
+        }
       }
     }
   };
@@ -2824,6 +2832,8 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
     fallbackUserMessageId?: number
   ) => {
     const projId = activeProjectRef.current?.id;
+    const targetAssistantId = activeAssistantMessageIdRef.current;
+    const targetUserMessageId = fallbackUserMessageId ?? activeUserMessageIdRef.current;
     let restoredFromHistory = false;
 
     if (projId) {
@@ -2863,8 +2873,16 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
       }
     }
 
+    if (
+      runIdRef.current !== expectedRunId ||
+      activeSendRequestRef.current !== null ||
+      activeProjectRef.current?.id !== projId
+    ) {
+      return;
+    }
+
     if (!restoredFromHistory) {
-      const targetAssistantId = activeAssistantMessageIdRef.current;
+      const queuedIds = new Set(messageQueueRef.current.map(q => q.id));
       const resolvedAssistantContent = payload?.result?.content;
       setMessages(prev => prev.map(m => {
         if (targetAssistantId && m.id === targetAssistantId && resolvedAssistantContent) {
@@ -2873,12 +2891,23 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
         if (
           m.role === 'user' &&
           m.status === 'sending' &&
-          (fallbackUserMessageId === undefined || m.id === fallbackUserMessageId)
+          targetUserMessageId !== null &&
+          m.id === targetUserMessageId &&
+          !queuedIds.has(m.id)
         ) {
           return { ...m, status: 'success' as const };
         }
         return m;
       }));
+    }
+
+    if (runIdRef.current === expectedRunId) {
+      if (targetUserMessageId !== null && activeUserMessageIdRef.current === targetUserMessageId) {
+        activeUserMessageIdRef.current = null;
+      }
+      if (targetAssistantId !== null && activeAssistantMessageIdRef.current === targetAssistantId) {
+        activeAssistantMessageIdRef.current = null;
+      }
     }
 
     if (payload && !payload.stopped) {
