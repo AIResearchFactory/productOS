@@ -1,5 +1,6 @@
 import { AIProvider, spawnCli, isCloudCustomCli } from './base.mjs';
 import { findExecutable, getEnhancedEnv } from '../system.mjs';
+import { redactSecrets } from '../silent-learner/privacy-filter.mjs';
 import { existsSync, statSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 
@@ -238,6 +239,46 @@ export function extractTextFromJsonLine(parsed) {
     }
   }
   return '';
+}
+
+/**
+ * Extract a sanitized fatal stream error descriptor from a parsed JSONL stream event.
+ * Returns null for non-error events (including tool_result with is_error: true).
+ *
+ * @param {unknown} parsed
+ * @returns {{ message: string } | null}
+ */
+export function extractErrorFromJsonLine(parsed) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+
+  const eventType = typeof parsed.type === 'string' ? parsed.type.trim().toLowerCase() : '';
+  if (eventType !== 'error') {
+    return null;
+  }
+
+  const candidates = [
+    parsed.error?.message,
+    typeof parsed.error === 'string' ? parsed.error : '',
+    typeof parsed.message === 'string' ? parsed.message : '',
+    typeof parsed.message?.content === 'string' ? parsed.message.content : '',
+    typeof parsed.content === 'string' ? parsed.content : '',
+    parsed.error?.code,
+    parsed.error?.type,
+    parsed.code,
+  ];
+  const rawDetail = candidates.find((c) => typeof c === 'string' && c.trim()) || '';
+  const redacted = rawDetail
+    ? redactSecrets(rawDetail).redacted
+      .replace(/\b((?:Proxy-)?Authorization)\s*[:=]\s*(?:(?:Bearer|Basic|Token)\s+)?\S+/gi, '$1: [REDACTED]')
+      .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [REDACTED]')
+      .replace(/\b(api[_-]?key|access[_-]?token|auth[_-]?token|secret[_-]?key|password|token)\s*([=:])\s*["']?[^\s"',;]+["']?/gi, '$1$2[REDACTED]')
+    : '';
+
+  return {
+    message: sanitizeTraceToken(redacted, 160),
+  };
 }
 
 const KNOWN_JSON_STREAM_EVENT_TYPES = new Set([
@@ -810,6 +851,7 @@ export class CustomCliProvider extends AIProvider {
         let stderr = '';
         let buffer = '';
         let rawAccumulator = '';
+        let streamError = null;
         const explicitJsonlMode =
           this.config?.jsonStream === true ||
           this.config?.outputFormat === 'jsonl' ||
@@ -839,6 +881,13 @@ export class CustomCliProvider extends AIProvider {
               emitTrace(traceMsg);
             }
             extractUsageMetadataFromJson(parsed, jsonMeta);
+            const jsonError = extractErrorFromJsonLine(parsed);
+            if (jsonError) {
+              if (!streamError || (!streamError.message && jsonError.message)) {
+                streamError = jsonError;
+              }
+              return true;
+            }
             const text = extractTextFromJsonLine(parsed);
             if (text) {
               stdout += text;
@@ -1013,8 +1062,16 @@ export class CustomCliProvider extends AIProvider {
             resolve({ content: stdout.trim() + '\n\n_Stopped._', tool_calls: null, metadata: finalMetadata });
             return;
           }
+          const streamErrorMessage = streamError
+            ? (streamError.message
+              ? `Custom CLI ${cliLabel} stream error: ${streamError.message}`
+              : `Custom CLI ${cliLabel} stream error`)
+            : null;
           if (code !== 0) {
-            reject(new Error(`Custom CLI ${this.config.name} exited with code ${code}: ${stderr}`));
+            const detail = stderr || streamErrorMessage || '';
+            reject(new Error(`Custom CLI ${this.config.name} exited with code ${code}: ${detail}`));
+          } else if (streamErrorMessage) {
+            reject(new Error(streamErrorMessage));
           } else {
             resolve({ content: stdout.trim(), tool_calls: null, metadata: finalMetadata });
           }

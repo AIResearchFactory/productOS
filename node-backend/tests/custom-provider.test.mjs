@@ -9,6 +9,7 @@ import {
   parseCustomCommand,
   extractModelFromArgs,
   extractTextFromJsonLine,
+  extractErrorFromJsonLine,
   isJsonStreamEvent,
   isIncompleteCandidateJsonObject,
   extractUsageMetadataFromJson,
@@ -819,4 +820,136 @@ test('CustomCliProvider.chat preserves plain-text answer followed by usage-only 
   assert.strictEqual(resJsonText.content, 'Final JSON reply');
   assert.strictEqual(resJsonText.metadata?.tokens_in, 80);
   assert.strictEqual(resJsonText.metadata?.tokens_out, 12);
+});
+
+test('extractErrorFromJsonLine ignores non-error events and sanitizes error details', () => {
+  assert.strictEqual(extractErrorFromJsonLine(null), null);
+  assert.strictEqual(extractErrorFromJsonLine('error'), null);
+  assert.strictEqual(extractErrorFromJsonLine({ type: 'init', model: 'claude-sonnet-4-6' }), null);
+  assert.strictEqual(extractErrorFromJsonLine({ type: 'assistant', message: 'ok' }), null);
+  assert.strictEqual(extractErrorFromJsonLine({ type: 'result', status: 'success' }), null);
+  assert.strictEqual(extractErrorFromJsonLine({ type: 'tool_result', is_error: true, content: 'tool failed' }), null);
+
+  const authErr = extractErrorFromJsonLine({
+    type: 'error',
+    error: { message: 'Authorization Bearer sk-secret-token failed\n\x1b[31m api_key=topsecret123456' },
+  });
+  assert.ok(authErr);
+  assert.strictEqual(authErr.message.includes('sk-secret-token'), false);
+  assert.strictEqual(authErr.message.includes('topsecret123456'), false);
+  assert.strictEqual(authErr.message.includes('\x1b['), false);
+  assert.strictEqual(authErr.message.includes('\n'), false);
+  assert.match(authErr.message, /\[REDACTED\]/);
+
+  assert.deepStrictEqual(extractErrorFromJsonLine({ type: 'error' }), { message: '' });
+});
+
+test('CustomCliProvider.chat rejects with sanitized error when JSONL stream emits an error event on exit 0', async () => {
+  const errScript = path.join(tempDir, 'mock-jsonl-error.mjs');
+  await fs.writeFile(
+    errScript,
+    `
+      process.stdout.write(JSON.stringify({ type: 'init', model: 'claude-sonnet-4-6' }) + '\\n');
+      process.stdout.write(JSON.stringify({
+        type: 'error',
+        error: { message: 'Authorization Bearer sk-secret-token failed\\n\\x1b[31m' }
+      }) + '\\n');
+    `,
+    'utf8'
+  );
+
+  const deltas = [];
+  const traces = [];
+  await assert.rejects(
+    () =>
+      new CustomCliProvider({
+        id: 'jsonl-error',
+        name: 'BobShell',
+        command: `"${process.execPath}" "${errScript}"`,
+      }).chat({
+        messages: [{ role: 'user', content: 'Hi' }],
+        onDelta: (chunk) => deltas.push(chunk),
+        onTrace: (msg) => traces.push(msg),
+      }),
+    (err) => {
+      assert.match(err.message, /Custom CLI BobShell stream error:/);
+      assert.strictEqual(err.message.includes('sk-secret-token'), false);
+      assert.strictEqual(err.message.includes('\x1b['), false);
+      assert.match(err.message, /\[REDACTED\]/);
+      return true;
+    }
+  );
+  assert.deepStrictEqual(deltas, []);
+  assert.ok(traces.includes('BobShell: stream error'));
+
+  // Partial assistant text followed by an empty { type: 'error' } still rejects without detail
+  const emptyErrScript = path.join(tempDir, 'mock-jsonl-empty-error.mjs');
+  await fs.writeFile(
+    emptyErrScript,
+    `
+      process.stdout.write(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: 'Partial ' } }) + '\\n');
+      process.stdout.write(JSON.stringify({ type: 'error' }) + '\\n');
+    `,
+    'utf8'
+  );
+
+  await assert.rejects(
+    () =>
+      new CustomCliProvider({
+        id: 'jsonl-empty-error',
+        name: 'BobShell',
+        command: `"${process.execPath}" "${emptyErrScript}"`,
+      }).chat({ messages: [{ role: 'user', content: 'Hi' }] }),
+    (err) => {
+      assert.strictEqual(err.message, 'Custom CLI BobShell stream error');
+      return true;
+    }
+  );
+
+  // Single-line error without trailing newline
+  const singleLineErrScript = path.join(tempDir, 'mock-jsonl-single-error.mjs');
+  await fs.writeFile(
+    singleLineErrScript,
+    `
+      process.stdout.write(JSON.stringify({ type: 'error', message: 'Rate limit exceeded' }));
+    `,
+    'utf8'
+  );
+
+  const singleDeltas = [];
+  await assert.rejects(
+    () =>
+      new CustomCliProvider({
+        id: 'jsonl-single-error',
+        name: 'BobShell',
+        command: `"${process.execPath}" "${singleLineErrScript}"`,
+      }).chat({
+        messages: [{ role: 'user', content: 'Hi' }],
+        onDelta: (chunk) => singleDeltas.push(chunk),
+      }),
+    (err) => {
+      assert.strictEqual(err.message, 'Custom CLI BobShell stream error: Rate limit exceeded');
+      return true;
+    }
+  );
+  assert.deepStrictEqual(singleDeltas, []);
+
+  // Normal JSONL run with tool_result is_error: true (non-fatal) still succeeds
+  const toolErrRecoverScript = path.join(tempDir, 'mock-jsonl-tool-error-ok.mjs');
+  await fs.writeFile(
+    toolErrRecoverScript,
+    `
+      process.stdout.write(JSON.stringify({ type: 'init', model: 'claude-sonnet-4-6' }) + '\\n');
+      process.stdout.write(JSON.stringify({ type: 'tool_result', tool_name: 'read_file', is_error: true, content: 'not found' }) + '\\n');
+      process.stdout.write(JSON.stringify({ type: 'message', role: 'assistant', content: 'Recovered cleanly.' }) + '\\n');
+    `,
+    'utf8'
+  );
+
+  const okRes = await new CustomCliProvider({
+    id: 'jsonl-tool-err-ok',
+    name: 'BobShell',
+    command: `"${process.execPath}" "${toolErrRecoverScript}"`,
+  }).chat({ messages: [{ role: 'user', content: 'Hi' }] });
+  assert.strictEqual(okRes.content, 'Recovered cleanly.');
 });
