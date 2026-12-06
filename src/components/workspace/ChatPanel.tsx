@@ -3196,7 +3196,7 @@ CRITICAL TARGETING INSTRUCTION:
               await reconcileBackgroundCompletionRef.current(payload, idleRunId);
             } finally {
               // Only release loading if no new run took over while reconciling.
-              if (!isBackgroundRunRef.current && activeSendRequestRef.current === null) {
+              if (runIdRef.current === idleRunId && !isBackgroundRunRef.current && activeSendRequestRef.current === null) {
                 isLoadingRef.current = false;
                 setIsLoading(false);
               }
