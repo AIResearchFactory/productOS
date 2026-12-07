@@ -271,9 +271,9 @@ export function extractErrorFromJsonLine(parsed) {
   const rawDetail = candidates.find((c) => typeof c === 'string' && c.trim()) || '';
   const redacted = rawDetail
     ? redactSecrets(rawDetail).redacted
-      .replace(/\b((?:Proxy-)?Authorization)\s*[:=]\s*(?:(?:Bearer|Basic|Token)\s+)?\S+/gi, '$1: [REDACTED]')
+      .replace(/\b((?:Proxy-)?Authorization)(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?(?:(?:Bearer|Basic|Token)\s+)?\S+/gi, '$1: [REDACTED]')
       .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [REDACTED]')
-      .replace(/\b(api[_-]?key|access[_-]?token|auth[_-]?token|secret[_-]?key|password|token)\s*([=:])\s*["']?[^\s"',;]+["']?/gi, '$1$2[REDACTED]')
+      .replace(/(["']?)\b(api[_-]?key|api[_-]?secret|access[_-]?token|auth[_-]?token|secret[_-]?key|private[_-]?key|password|token)(?:\\?\1)\s*([=:])\s*(?:\\?["'])?[^\s"',;]+["']?/gi, '$1$2$1$3[REDACTED]')
     : '';
 
   return {

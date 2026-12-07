@@ -841,6 +841,33 @@ test('extractErrorFromJsonLine ignores non-error events and sanitizes error deta
   assert.strictEqual(authErr.message.includes('\n'), false);
   assert.match(authErr.message, /\[REDACTED\]/);
 
+  const quotedAuthCases = [
+    { input: 'Authorization: "Basic dXNlcjpwYXNz"', secret: 'dXNlcjpwYXNz' },
+    { input: "Authorization: 'Token tok-secret-42'", secret: 'tok-secret-42' },
+    { input: 'Authorization: "Bearer shorttok"', secret: 'shorttok' },
+    { input: 'Proxy-Authorization="Token proxy-secret-99"', secret: 'proxy-secret-99' },
+    { input: '{"Authorization": "Token json-tok-77"}', secret: 'json-tok-77' },
+  ];
+  for (const { input, secret } of quotedAuthCases) {
+    const res = extractErrorFromJsonLine({ type: 'error', error: { message: input } });
+    assert.ok(res);
+    assert.strictEqual(res.message.includes(secret), false, `Secret leaked for input: ${input} -> ${res.message}`);
+    assert.match(res.message, /\[REDACTED\]/);
+  }
+
+  const quotedKeyCases = [
+    { input: '{"api_key":"quotedsecret123456","status":401}', secret: 'quotedsecret123456' },
+    { input: '{"api_key": "spacedsecret123"}', secret: 'spacedsecret123' },
+    { input: "{'access_token': 'singlesecret99'}", secret: 'singlesecret99' },
+    { input: '\\"api_key\\":\\"escapedsecret77\\"', secret: 'escapedsecret77' },
+  ];
+  for (const { input, secret } of quotedKeyCases) {
+    const res = extractErrorFromJsonLine({ type: 'error', error: { message: input } });
+    assert.ok(res);
+    assert.strictEqual(res.message.includes(secret), false, `Secret leaked for input: ${input} -> ${res.message}`);
+    assert.match(res.message, /\[REDACTED\]/);
+  }
+
   assert.deepStrictEqual(extractErrorFromJsonLine({ type: 'error' }), { message: '' });
 });
 
@@ -952,4 +979,47 @@ test('CustomCliProvider.chat rejects with sanitized error when JSONL stream emit
     command: `"${process.execPath}" "${toolErrRecoverScript}"`,
   }).chat({ messages: [{ role: 'user', content: 'Hi' }] });
   assert.strictEqual(okRes.content, 'Recovered cleanly.');
+
+  // Quoted credential key and quoted Authorization schemes in JSONL stream error do not leak
+  const quotedErrScript = path.join(tempDir, 'mock-jsonl-quoted-error.mjs');
+  await fs.writeFile(
+    quotedErrScript,
+    `
+      process.stdout.write(JSON.stringify({
+        type: 'error',
+        error: {
+          message: 'Request failed: {"api_key": "quoted-stream-secret-99"} Authorization: "Basic dXNlcjpwYXNz" Authorization: "Token stream-tok-77"'
+        }
+      }) + '\\n');
+    `,
+    'utf8'
+  );
+
+  const quotedDeltas = [];
+  const quotedTraces = [];
+  await assert.rejects(
+    () =>
+      new CustomCliProvider({
+        id: 'jsonl-quoted-error',
+        name: 'BobShell',
+        command: `"${process.execPath}" "${quotedErrScript}"`,
+      }).chat({
+        messages: [{ role: 'user', content: 'Hi' }],
+        onDelta: (chunk) => quotedDeltas.push(chunk),
+        onTrace: (msg) => quotedTraces.push(msg),
+      }),
+    (err) => {
+      assert.match(err.message, /Custom CLI BobShell stream error:/);
+      assert.match(err.message, /\[REDACTED\]/);
+      assert.strictEqual(err.message.includes('quoted-stream-secret-99'), false);
+      assert.strictEqual(err.message.includes('dXNlcjpwYXNz'), false);
+      assert.strictEqual(err.message.includes('stream-tok-77'), false);
+      return true;
+    }
+  );
+  assert.deepStrictEqual(quotedDeltas, []);
+  const joinedQuotedTraces = quotedTraces.join('\n');
+  assert.strictEqual(joinedQuotedTraces.includes('quoted-stream-secret-99'), false);
+  assert.strictEqual(joinedQuotedTraces.includes('dXNlcjpwYXNz'), false);
+  assert.strictEqual(joinedQuotedTraces.includes('stream-tok-77'), false);
 });
