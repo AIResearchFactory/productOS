@@ -1,0 +1,22 @@
+# ProductOS
+
+> ProductOS is a free, open-source (Apache-2.0), local-first AI workspace and command center for Product Managers. Built as a local Progressive Web App powered by a Node.js backend (`npx productos`), it stores PRDs, research, and product artifacts as plain Markdown and JSON files on the user's machine and connects to local or cloud LLMs (Ollama, Anthropic Claude, OpenAI, Google Gemini, LiteLLM).
+
+## Core Facts
+- **Target Audience:** Product Managers, Technical Product Managers, Founders, Product Leaders
+- **Installation:** `npx productos` (requires Node.js 20.19+ or 22.12+; no cloud account or vendor lock-in)
+- **Data Storage:** 100% local filesystem (Markdown + JSON); OS keychain + AES-256-GCM secret encryption; zero mandatory cloud sync
+- **Key Capabilities:** Context-aware AI chat, Silent Learner local context engine, visual drag-and-drop research workflows, reusable AI agent Skills, and Model Context Protocol (MCP) integrations (Jira, GitHub, Notion, Slack)
+- **License:** Apache-2.0 (Free & Open Source)
+- **Maintainer:** AIResearchFactory
+
+## Key Pages
+- [Home](https://productos-app.site/): Overview of the local-first AI PM command center and quickstart.
+- [Features & Integrations](https://productos-app.site/features.html): PRD generation, Silent Learner local knowledge base, multi-model AI support (Ollama, Claude, OpenAI, Gemini), and MCP workflow integrations.
+- [Compare](https://productos-app.site/compare.html): How ProductOS compares to cloud AI chats (ChatGPT Web, Claude web) and cloud SaaS PM tools.
+- [Data Ownership & Privacy](https://productos-app.site/data-ownership.html): Local-first architecture, plain Markdown portability, AES-256-GCM encryption, and offline capabilities.
+- [Frequently Asked Questions](https://productos-app.site/faq.html): Installation, supported models, Silent Learner, MCP integrations, and open-source licensing answers.
+
+## Distribution & Source
+- [npm package (`productos`)](https://www.npmjs.com/package/productos): Official CLI install via `npx productos`.
+- [GitHub Repository](https://github.com/AIResearchFactory/productOS): Source code, documentation, issues, and Apache-2.0 license.

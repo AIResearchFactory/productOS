@@ -33,6 +33,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="style.css" />
 
+    <meta name="robots" content="noindex, follow" />
     <link rel="canonical" href="https://productos-app.site/data-ownership.html" />
     <meta http-equiv="refresh" content="0; url=data-ownership.html" />
     <!-- Google tag (gtag.js) -->
@@ -67,7 +68,7 @@
                 <li><a href="data-ownership.html" onclick="gtag('event', 'navigate', { event_category: 'Navigation', event_label: 'Data Privacy' })" class="active">Data Privacy</a></li>
                 <li><a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Navigation', event_label: 'FAQ' })">FAQ</a></li>
             </ul>
-            <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Nav Download' })">
+            <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-location="navbar">
                 Get Started →
             </a>
             <button class="nav-hamburger" id="nav-hamburger" aria-label="Menu" aria-expanded="false" aria-controls="nav-mobile-menu">
@@ -81,7 +82,7 @@
             <a href="data-ownership.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'Data Privacy' })" class="active">Data Privacy</a>
             <a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'FAQ' })">FAQ</a>
             <a href="https://www.npmjs.com/package/productos" class="btn btn-primary"
-                target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Mobile Nav Download' })">Get Started →</a>
+                target="_blank" rel="noopener noreferrer" data-location="mobile_nav">Get Started →</a>
         </div>
     </nav>
 
@@ -117,7 +118,7 @@
             </div>
 
             <div class="btn-group" style="margin-top: 40px;">
-                <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Privacy Page Download' })">Run Private Workspace via npm</a>
+                <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer" data-location="privacy_cta">Run Private Workspace via npm</a>
                 <a href="index.html" class="btn btn-ghost btn-lg">Back to Home</a>
             </div>
         </div>

@@ -8,6 +8,8 @@
     <meta name="description"
         content="Explicit FAQs about ProductOS: pricing, local-first data privacy, local LLM support (Ollama), and context retention for Product Managers." />
     <meta name="keywords" content="ProductOS FAQ, is ProductOS free, local LLM product management, ProductOS privacy, Ollama integration, PRD AI automation" />
+    <link rel="canonical" href="https://productos-app.site/faq.html" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
@@ -15,6 +17,13 @@
     <meta property="og:title" content="Frequently Asked Questions — ProductOS" />
     <meta property="og:description" content="All your questions answered about ProductOS: pricing, privacy, local LLMs, and setup." />
     <meta property="og:image" content="https://productos-app.site/assets/hero-ui.png" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://productos-app.site/faq.html" />
+    <meta name="twitter:title" content="Frequently Asked Questions — ProductOS" />
+    <meta name="twitter:description" content="All your questions answered about ProductOS: pricing, privacy, local LLMs, and setup." />
+    <meta name="twitter:image" content="https://productos-app.site/assets/hero-ui.png" />
 
     <!-- JSON-LD FAQ Schema for AI Engines & Search Crawlers -->
     <script type="application/ld+json">
@@ -56,10 +65,10 @@
         },
         {
           "@type": "Question",
-          "name": "How does ProductOS maintain project context better than standard web AI chats?",
+          "name": "How is ProductOS different from standard web AI tools (ChatGPT / Claude web)?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "ProductOS automatically binds notes, meeting transcripts, research docs, and project rules to your workspace directory. When you query AI models, relevant context is loaded automatically into the prompt window without requiring copy-pasting."
+            "text": "Standard web interfaces lack persistent local context and project file organization. ProductOS automatically organizes your workspace into projects, binds local document context to prompts, supports visual drag-and-drop workflow automations, and lets you switch between Claude, GPT-4, Gemini, and Ollama seamlessly in one UI."
           }
         },
         {
@@ -119,7 +128,7 @@
                 <li><a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Navigation', event_label: 'FAQ' })" class="active">FAQ</a></li>
             </ul>
             <a href="https://www.npmjs.com/package/productos" id="nav-cta"
-                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Nav Download' })">
+                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-location="navbar">
                 Get Started →
             </a>
             <button class="nav-hamburger" id="nav-hamburger" aria-label="Menu" aria-expanded="false" aria-controls="nav-mobile-menu">
@@ -133,7 +142,7 @@
             <a href="data-ownership.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'Data Privacy' })">Data Privacy</a>
             <a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'FAQ' })" class="active">FAQ</a>
             <a href="https://www.npmjs.com/package/productos" class="btn btn-primary"
-                target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Mobile Nav Download' })">Get Started →</a>
+                target="_blank" rel="noopener noreferrer" data-location="mobile_nav">Get Started →</a>
         </div>
     </nav>
 
@@ -184,7 +193,7 @@
             </div>
 
             <div class="btn-group" style="margin-top: 60px;">
-                <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'FAQ Page Download' })">Get ProductOS via npm</a>
+                <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer" data-location="faq_cta">Get ProductOS via npm</a>
                 <a href="index.html" class="btn btn-ghost btn-lg">Back to Home</a>
             </div>
         </div>

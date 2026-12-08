@@ -8,20 +8,21 @@
     <meta name="description"
         content="Explore ProductOS features: Multi-model AI chat, visual research workflows, reusable AI agent skills, and full data ownership. The ultimate local-first AI command center for Product Managers." />
     <meta name="keywords" content="productOS features, AI research workflows, local-first LLM, product management AI, AI agent skills, MCP integrations, private AI chat, markdown AI workspace" />
+    <link rel="canonical" href="https://productos-app.site/features.html" />
     
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://productos-app.site/features" />
+    <meta property="og:url" content="https://productos-app.site/features.html" />
     <meta property="og:title" content="Features & Integrations — ProductOS | Local-First AI Research" />
     <meta property="og:description" content="Multi-model AI chat, visual workflows, and reusable AI agent skills. Built for Product Managers who value privacy and productivity." />
     <meta property="og:image" content="https://productos-app.site/assets/hero-ui.png" />
 
     <!-- Twitter -->
-    <meta property="twitter:card" content="summary_large_image" />
-    <meta property="twitter:url" content="https://productos-app.site/features" />
-    <meta property="twitter:title" content="Features & Integrations — ProductOS | Local-First AI Research" />
-    <meta property="twitter:description" content="Multi-model AI chat, visual workflows, and reusable AI agent skills. Built for Product Managers who value privacy and productivity." />
-    <meta property="twitter:image" content="https://productos-app.site/assets/hero-ui.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://productos-app.site/features.html" />
+    <meta name="twitter:title" content="Features & Integrations — ProductOS | Local-First AI Research" />
+    <meta name="twitter:description" content="Multi-model AI chat, visual workflows, and reusable AI agent skills. Built for Product Managers who value privacy and productivity." />
+    <meta name="twitter:image" content="https://productos-app.site/assets/hero-ui.png" />
 
     <!-- JSON-LD Schema for SoftwareApplication -->
     <script type="application/ld+json">
@@ -29,16 +30,21 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "ProductOS",
+      "alternateName": "ProductOS AI PM Workspace",
       "operatingSystem": "macOS, Windows, Linux",
       "applicationCategory": "ProductivityApplication",
+      "softwareRequirements": "Node.js",
+      "url": "https://productos-app.site/",
+      "downloadUrl": "https://www.npmjs.com/package/productos",
+      "codeRepository": "https://github.com/AIResearchFactory/productOS",
       "offers": {
         "@type": "Offer",
         "price": "0",
         "priceCurrency": "USD"
       },
       "description": "Local-first AI command center for product managers. Unify chats, notes, and research into a private local workspace.",
-      "softwareVersion": "0.2.0",
-      "license": "Open Source"
+      "softwareVersion": "0.4.5",
+      "license": "https://opensource.org/licenses/Apache-2.0"
     }
     </script>
 
@@ -50,26 +56,34 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "Can I generate a Product Requirements Document (PRD) with ProductOS?",
+          "name": "How does Silent Learner maintain project context?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. ProductOS allows you to create reusable 'Skills' (AI agents) specifically for PRD generation. By providing the AI with your project context, meeting notes, and research, it can generate a structured, high-quality PRD in seconds."
+            "text": "Silent Learner runs locally in the background, indexing meeting notes, PRDs, and project files as you work. It eliminates manual dataset tagging or constant copy-pasting, letting your AI understand team context automatically."
           }
         },
         {
           "@type": "Question",
-          "name": "Does ProductOS help with User Stories and Acceptance Criteria?",
+          "name": "Can I connect external tools like Jira or GitHub?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Absolutely. You can build workflows that take a feature description and automatically break it down into detailed user stories with acceptance criteria, formatted for Jira or Notion."
+            "text": "Yes. ProductOS natively supports the Model Context Protocol (MCP), letting you connect your AI to tools like Jira, GitHub, Notion, and Slack for live data queries and automated workflow steps."
           }
         },
         {
           "@type": "Question",
-          "name": "Is my company's data safe when using ProductOS?",
+          "name": "Does ProductOS support 100% offline local LLMs?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. ProductOS is local-first. Your project files, API keys, and conversation history never leave your machine. It is designed specifically for PMs working with confidential strategy and R&D data."
+            "text": "Yes. ProductOS connects to Ollama and LM Studio for completely offline, air-gapped AI operations. It can route context memory locally while leveraging cloud LLMs like Claude or GPT-4 only when needed."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How are API keys and project files secured?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Your API keys are stored in your OS native keychain and encrypted with AES-256-GCM. All workspace files are saved directly on your hard drive in human-readable Markdown format with zero cloud tracking."
           }
         }
       ]
@@ -118,7 +132,7 @@
                 <li><a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Navigation', event_label: 'FAQ' })">FAQ</a></li>
             </ul>
             <a href="https://www.npmjs.com/package/productos" id="nav-cta"
-                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Nav Download' })">
+                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-location="navbar">
                 Get Started →
             </a>
             <button class="nav-hamburger" id="nav-hamburger" aria-label="Menu" aria-expanded="false" aria-controls="nav-mobile-menu">
@@ -132,7 +146,7 @@
             <a href="data-ownership.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'Data Privacy' })">Data Privacy</a>
             <a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'FAQ' })">FAQ</a>
             <a href="https://www.npmjs.com/package/productos" class="btn btn-primary"
-                target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Mobile Nav Download' })">Get Started →</a>
+                target="_blank" rel="noopener noreferrer" data-location="mobile_nav">Get Started →</a>
         </div>
     </nav>
 
@@ -140,7 +154,7 @@
     <section id="features" style="padding-top: 140px;">
         <div class="container">
             <div class="section-label reveal">Features</div>
-            <h2 class="section-title reveal">Everything a product mind needs.</h2>
+            <h1 class="section-title reveal">Everything a product mind needs.</h1>
             <p class="section-sub reveal">Built for product managers, researchers, analysts, and anyone who uses AI to
                 think and create.</p>
 
@@ -196,7 +210,7 @@
                     </ul>
                 </div>
                 <div class="feature-highlight-visual">
-                    <img src="assets/Alex_use_case.png" alt="ProductOS Silent Learner autonomous context engine interface" loading="lazy" />
+                    <img src="assets/Alex_use_case.webp" alt="ProductOS Silent Learner autonomous context engine interface" width="1408" height="768" loading="lazy" />
                 </div>
             </div>
 
