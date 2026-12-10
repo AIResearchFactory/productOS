@@ -8,20 +8,24 @@
     <meta name="description"
         content="Your research, your rules. Learn how ProductOS ensures complete data ownership through local storage, plain Markdown formats, and AES-256-GCM encryption. Zero vendor lock-in for your strategic work." />
     <meta name="keywords" content="AI data ownership, private LLM workspace, local-first AI, markdown research, encrypted API keys, AES-256 AI, secure product research" />
+    <link rel="canonical" href="https://productos-app.site/data-ownership.html" />
     
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://productos-app.site/data-ownership.html" />
     <meta property="og:title" content="Data Ownership & Privacy — ProductOS | Private AI for PMs" />
     <meta property="og:description" content="Your research, your rules. ProductOS stores everything locally as human-readable Markdown. Zero vendor lock-in." />
-    <meta property="og:image" content="https://productos-app.site/assets/hero-ui.png" />
+    <meta property="og:image" content="https://productos-app.site/assets/og-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ProductOS — Local-First AI Workspace for Product Managers (npx productos)" />
 
     <!-- Twitter -->
-    <meta property="twitter:card" content="summary_large_image" />
-    <meta property="twitter:url" content="https://productos-app.site/data-ownership.html" />
-    <meta property="twitter:title" content="Data Ownership & Privacy — ProductOS | Private AI for PMs" />
-    <meta property="twitter:description" content="Your research, your rules. ProductOS stores everything locally as human-readable Markdown. Zero vendor lock-in." />
-    <meta property="twitter:image" content="https://productos-app.site/assets/hero-ui.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://productos-app.site/data-ownership.html" />
+    <meta name="twitter:title" content="Data Ownership & Privacy — ProductOS | Private AI for PMs" />
+    <meta name="twitter:description" content="Your research, your rules. ProductOS stores everything locally as human-readable Markdown. Zero vendor lock-in." />
+    <meta name="twitter:image" content="https://productos-app.site/assets/og-card.png" />
 
     <!-- JSON-LD Schema for SoftwareApplication -->
     <script type="application/ld+json">
@@ -29,16 +33,21 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "ProductOS",
+      "alternateName": "ProductOS AI PM Workspace",
       "operatingSystem": "macOS, Windows, Linux",
       "applicationCategory": "ProductivityApplication",
+      "softwareRequirements": "Node.js",
+      "url": "https://productos-app.site/",
+      "downloadUrl": "https://www.npmjs.com/package/productos",
+      "codeRepository": "https://github.com/AIResearchFactory/productOS",
       "offers": {
         "@type": "Offer",
         "price": "0",
         "priceCurrency": "USD"
       },
       "description": "Local-first AI command center for product managers. Unify chats, notes, and research into a private local workspace.",
-      "softwareVersion": "0.2.0",
-      "license": "Open Source"
+      "softwareVersion": "0.4.5",
+      "license": "https://opensource.org/licenses/Apache-2.0"
     }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -83,7 +92,7 @@
                 <li><a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Navigation', event_label: 'FAQ' })">FAQ</a></li>
             </ul>
             <a href="https://www.npmjs.com/package/productos" id="nav-cta"
-                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Nav Download' })">
+                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-location="navbar">
                 Get Started →
             </a>
             <button class="nav-hamburger" id="nav-hamburger" aria-label="Menu" aria-expanded="false" aria-controls="nav-mobile-menu">
@@ -97,7 +106,7 @@
             <a href="data-ownership.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'Data Privacy' })" class="active">Data Privacy</a>
             <a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'FAQ' })">FAQ</a>
             <a href="https://www.npmjs.com/package/productos" class="btn btn-primary"
-                target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Mobile Nav Download' })">Get Started →</a>
+                target="_blank" rel="noopener noreferrer" data-location="mobile_nav">Get Started →</a>
         </div>
     </nav>
 
@@ -107,7 +116,7 @@
             <div class="data-grid reveal">
                 <div class="data-text">
                     <div class="section-label">Data Ownership</div>
-                    <h2>Your research, your rules.<br />Forever.</h2>
+                    <h1>Your research, your rules.<br />Forever.</h1>
                     <p>Unlike other AI tools, ProductOS stores everything as plain Markdown files on your machine. No
                         proprietary databases. No cloud subscriptions that can disappear. No vendor lock-in. Your
                         research is human-readable, Git-friendly, and fully portable.</p>

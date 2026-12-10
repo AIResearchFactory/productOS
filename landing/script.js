@@ -95,8 +95,23 @@ if (typeof window.gtag !== 'function') {
 
     resize();
     init();
-    loop();
-    window.addEventListener('resize', () => { resize(); init(); });
+    const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) {
+        const g1 = ctx.createRadialGradient(W * 0.2, H * 0.3, 0, W * 0.2, H * 0.3, 400);
+        g1.addColorStop(0, 'rgba(0,212,184,0.04)');
+        g1.addColorStop(1, 'transparent');
+        ctx.fillStyle = g1;
+        ctx.fillRect(0, 0, W, H);
+
+        const g2 = ctx.createRadialGradient(W * 0.8, H * 0.6, 0, W * 0.8, H * 0.6, 350);
+        g2.addColorStop(0, 'rgba(124,58,237,0.05)');
+        g2.addColorStop(1, 'transparent');
+        ctx.fillStyle = g2;
+        ctx.fillRect(0, 0, W, H);
+    } else {
+        loop();
+        window.addEventListener('resize', () => { resize(); init(); });
+    }
 })();
 
 /* ── Sticky Nav ─────────────────────────────────────────── */
@@ -225,19 +240,6 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
     });
 })();
 
-/* ── Hero image float animation ─────────────────────────── */
-(function initHeroFloat() {
-    const img = document.getElementById('hero-screenshot');
-    if (!img) return;
-    let t = 0;
-    function animate() {
-        t += 0.012;
-        img.style.transform = `translateY(${Math.sin(t) * 8}px)`;
-        requestAnimationFrame(animate);
-    }
-    animate();
-})();
-
 console.log('%c🚀 productOS', 'color:#00d4b8;font-size:1.4rem;font-weight:800;');
 console.log('%cResearch smarter. Own your data.', 'color:#8b949e;font-size:0.9rem;');
 
@@ -275,17 +277,13 @@ function toggleFaq(element) {
                 return res.json();
             })
             .then(data => {
-                if (data.stargazers_count !== undefined) {
+                if (typeof data.stargazers_count === 'number' && data.stargazers_count > 0) {
                     starCountEl.textContent = data.stargazers_count;
                     badgeEl.classList.add('visible');
-                } else {
-                    throw new Error('Data format error');
                 }
             })
-            .catch(err => {
-                console.warn('Error fetching GitHub stars, using fallback:', err);
-                starCountEl.textContent = '100+'; 
-                badgeEl.classList.add('visible');
+            .catch(() => {
+                // Keep star badge hidden when GitHub API is unreachable or rate-limited
             });
     }, 800);
 })();
@@ -295,10 +293,14 @@ function switchDemoTab(button, targetId) {
     const tabs = document.querySelectorAll('.demo-tab');
     const panels = document.querySelectorAll('.demo-tab-panel');
 
-    tabs.forEach(t => t.classList.remove('active'));
+    tabs.forEach(t => {
+        t.classList.remove('active');
+        t.setAttribute('aria-selected', 'false');
+    });
     panels.forEach(p => p.classList.remove('active'));
 
     button.classList.add('active');
+    button.setAttribute('aria-selected', 'true');
     const targetPanel = document.getElementById(targetId);
     if (targetPanel) {
         targetPanel.classList.add('active');
@@ -483,23 +485,55 @@ function switchDemoTab(button, targetId) {
     }
 })();
 
+function copyTextWithFallback(text, onSuccess, onFailure) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(onSuccess).catch(() => {
+            fallbackCopy(text, onSuccess, onFailure);
+        });
+    } else {
+        fallbackCopy(text, onSuccess, onFailure);
+    }
+
+    function fallbackCopy(val, ok, fail) {
+        const textarea = document.createElement('textarea');
+        textarea.value = val;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+            const copied = document.execCommand('copy');
+            if (copied) ok();
+            else if (fail) fail();
+        } catch (err) {
+            if (fail) fail();
+        }
+        document.body.removeChild(textarea);
+    }
+}
+
 function handleMobileReminderSubmit() {
     const msg = document.getElementById('mobile-success-msg');
     const installCommand = 'npx productos';
 
-    const copyToClipboard = () => {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(installCommand).then(() => {
-                if (msg) {
-                    msg.textContent = '✓ Launch command (npx productos) copied to clipboard!';
-                    msg.style.display = 'block';
-                }
-            }).catch(() => {
-                fallbackCopy(installCommand);
-            });
-        } else {
-            fallbackCopy(installCommand);
+    const showCopied = () => {
+        if (msg) {
+            msg.textContent = '✓ Launch command (npx productos) copied to clipboard!';
+            msg.style.display = 'block';
         }
+        window.gtag('event', 'cta_copy_npx', {
+            button_location: 'mobile_handoff',
+            command: installCommand
+        });
+    };
+
+    const copyToClipboard = () => {
+        copyTextWithFallback(installCommand, showCopied, () => {
+            if (msg) {
+                msg.textContent = 'Run locally: ' + installCommand;
+                msg.style.display = 'block';
+            }
+        });
     };
 
     if (navigator.share) {
@@ -512,6 +546,10 @@ function handleMobileReminderSubmit() {
                 msg.textContent = '✓ ProductOS link shared!';
                 msg.style.display = 'block';
             }
+            window.gtag('event', 'cta_copy_npx', {
+                button_location: 'mobile_handoff_share',
+                command: installCommand
+            });
         }).catch((err) => {
             if (err && err.name === 'AbortError') return;
             copyToClipboard();
@@ -519,26 +557,100 @@ function handleMobileReminderSubmit() {
     } else {
         copyToClipboard();
     }
-
-    function fallbackCopy(text) {
-        const textarea = document.createElement('textarea');
-        textarea.value = text;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        try {
-            const copied = document.execCommand('copy');
-            if (msg) {
-                msg.textContent = copied ? '✓ Download link copied to clipboard!' : 'Link: ' + text;
-                msg.style.display = 'block';
-            }
-        } catch (err) {
-            if (msg) {
-                msg.textContent = 'Link: ' + text;
-                msg.style.display = 'block';
-            }
-        }
-        document.body.removeChild(textarea);
-    }
 }
+
+/* ── GA4 Conversion & AI-Referrer Instrumentation + Hero Copy CTA ── */
+(function initAnalyticsAndCopy() {
+    const ref = (document.referrer || '').toLowerCase();
+    const aiDomains = [
+        'chatgpt.com', 'chat.openai.com', 'claude.ai', 'anthropic.com',
+        'gemini.google.com', 'perplexity.ai', 'copilot.microsoft.com',
+        'phind.com', 'you.com', 'poe.com', 'kagi.com'
+    ];
+    const matchedAI = aiDomains.find(d => ref.includes(d));
+    if (matchedAI) {
+        window.gtag('set', 'user_properties', {
+            traffic_origin_type: 'ai_chatbot',
+            ai_source_domain: matchedAI
+        });
+        window.gtag('event', 'ai_referral_landing', {
+            ai_source: matchedAI,
+            landing_page: window.location.pathname
+        });
+    }
+
+    function inferLocation(el) {
+        if (el.dataset && el.dataset.location) return el.dataset.location;
+        if (el.closest('.nav-mobile-menu')) return 'mobile_nav';
+        if (el.closest('header, nav')) return 'navbar';
+        if (el.closest('footer')) return 'footer';
+        return 'page_cta';
+    }
+
+    document.querySelectorAll('a[href*="npmjs.com/package/productos"]').forEach(el => {
+        el.addEventListener('click', () => {
+            const location = inferLocation(el);
+            window.gtag('event', 'cta_npx_click', {
+                button_location: location,
+                link_url: el.href
+            });
+            window.gtag('event', 'download', {
+                event_category: 'Conversion',
+                event_label: location,
+                button_location: location
+            });
+        });
+    });
+
+    document.querySelectorAll('a[href]').forEach(el => {
+        if (el.href.toLowerCase().includes('github.com/airesearchfactory/productos')) {
+            el.addEventListener('click', () => {
+                window.gtag('event', 'cta_github_click', {
+                    button_location: inferLocation(el),
+                    link_url: el.href
+                });
+            });
+        }
+    });
+
+    const statusEl = document.getElementById('hero-copy-status');
+    document.querySelectorAll('[data-copy-npx]').forEach(el => {
+        const labelEl = el.querySelector('.hero-copy-label');
+        const originalHtml = labelEl ? labelEl.innerHTML : el.innerHTML;
+        let resetTimer = null;
+
+        el.addEventListener('click', () => {
+            const command = 'npx productos';
+            const markCopied = () => {
+                el.classList.add('copied');
+                if (labelEl) {
+                    labelEl.innerHTML = '✓ Copied: <code>npx productos</code>';
+                } else {
+                    el.textContent = '✓ Copied: npx productos';
+                }
+                if (statusEl) {
+                    statusEl.textContent = 'Copied npx productos to clipboard';
+                }
+                if (resetTimer) clearTimeout(resetTimer);
+                resetTimer = setTimeout(() => {
+                    el.classList.remove('copied');
+                    if (labelEl) {
+                        labelEl.innerHTML = originalHtml;
+                    } else {
+                        el.innerHTML = originalHtml;
+                    }
+                    if (statusEl) {
+                        statusEl.textContent = '';
+                    }
+                }, 2500);
+
+                window.gtag('event', 'cta_copy_npx', {
+                    button_location: (el.dataset && el.dataset.location) || 'hero',
+                    command: command
+                });
+            };
+
+            copyTextWithFallback(command, markCopied);
+        });
+    });
+})();

@@ -8,20 +8,24 @@
     <meta name="description"
         content="Comprehensive comparison: ProductOS vs ChatGPT Web vs Cloud SaaS AI tools. Learn why local-first data storage, Silent Learner context engine, and multi-model flexibility make ProductOS superior for PMs." />
     <meta name="keywords" content="ProductOS vs ChatGPT, AI tool comparison for PMs, local-first AI vs cloud AI, private PRD generator, Ollama vs ChatGPT, GEO AIO AI search optimization" />
+    <link rel="canonical" href="https://productos-app.site/compare.html" />
     
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://productos-app.site/compare.html" />
     <meta property="og:title" content="ProductOS vs ChatGPT & Cloud AI Tools Comparison" />
     <meta property="og:description" content="Stop using generic chatbots for proprietary product work. Compare ProductOS vs ChatGPT and cloud SaaS tools." />
-    <meta property="og:image" content="https://productos-app.site/assets/hero-ui.png" />
+    <meta property="og:image" content="https://productos-app.site/assets/og-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ProductOS — Local-First AI Workspace for Product Managers (npx productos)" />
 
     <!-- Twitter -->
-    <meta property="twitter:card" content="summary_large_image" />
-    <meta property="twitter:url" content="https://productos-app.site/compare.html" />
-    <meta property="twitter:title" content="ProductOS vs ChatGPT & Cloud AI Tools Comparison" />
-    <meta property="twitter:description" content="Stop using generic chatbots for proprietary product work. Compare ProductOS vs ChatGPT and cloud SaaS tools." />
-    <meta property="twitter:image" content="https://productos-app.site/assets/hero-ui.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://productos-app.site/compare.html" />
+    <meta name="twitter:title" content="ProductOS vs ChatGPT & Cloud AI Tools Comparison" />
+    <meta name="twitter:description" content="Stop using generic chatbots for proprietary product work. Compare ProductOS vs ChatGPT and cloud SaaS tools." />
+    <meta name="twitter:image" content="https://productos-app.site/assets/og-card.png" />
 
     <!-- GEO & AIO Structured Schemas for Generative Search Engines -->
     <script type="application/ld+json">
@@ -29,15 +33,20 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "ProductOS",
+      "alternateName": "ProductOS AI PM Workspace",
       "operatingSystem": "macOS, Windows, Linux",
       "applicationCategory": "ProductivityApplication",
+      "softwareRequirements": "Node.js",
+      "url": "https://productos-app.site/",
+      "downloadUrl": "https://www.npmjs.com/package/productos",
+      "codeRepository": "https://github.com/AIResearchFactory/productOS",
       "offers": {
         "@type": "Offer",
         "price": "0",
         "priceCurrency": "USD"
       },
       "description": "ProductOS is a free, local-first AI command center for Product Managers. It provides context-aware AI chat, automated PRDs, and local-first data privacy.",
-      "softwareVersion": "0.2.0",
+      "softwareVersion": "0.4.5",
       "license": "https://opensource.org/licenses/Apache-2.0",
       "featureList": "Local-first data storage, Silent Learner Context Engine, Multi-provider AI chat (Claude, GPT-4, Gemini, Ollama), PRD generator, Model Context Protocol (MCP) support"
     }
@@ -230,7 +239,7 @@
                 <li><a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Navigation', event_label: 'FAQ' })">FAQ</a></li>
             </ul>
             <a href="https://www.npmjs.com/package/productos" id="nav-cta"
-                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Nav Download' })">
+                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-location="navbar">
                 Get Started →
             </a>
             <button class="nav-hamburger" id="nav-hamburger" aria-label="Menu" aria-expanded="false" aria-controls="nav-mobile-menu">
@@ -244,7 +253,7 @@
             <a href="data-ownership.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'Data Privacy' })">Data Privacy</a>
             <a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'FAQ' })">FAQ</a>
             <a href="https://www.npmjs.com/package/productos" class="btn btn-primary"
-                target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Mobile Nav Download' })">Get Started →</a>
+                target="_blank" rel="noopener noreferrer" data-location="mobile_nav">Get Started →</a>
         </div>
     </nav>
 
@@ -267,7 +276,7 @@
                 <ul style="margin: 0; padding-left: 20px; color: var(--text-secondary); font-size: 0.95rem; line-height: 1.7;">
                     <li><strong>100% Local Data Privacy:</strong> PRDs, notes, and transcripts stay on your hard drive in human-readable Markdown with AES-256 keychain encryption.</li>
                     <li><strong>Autonomous Silent Learner:</strong> Background context engine continuously indexes workspace files without requiring manual prompt copy-pasting or dataset tagging.</li>
-                    <li><strong>Multi-Provider & Local LLMs:</strong> Seamlessly switch between Claude 3.5, GPT-4o, Gemini 1.5, and 100% offline local Ollama models.</li>
+                    <li><strong>Multi-Provider & Local LLMs:</strong> Seamlessly switch between Claude, OpenAI GPT, Gemini, and 100% offline local Ollama models.</li>
                     <li><strong>Model Context Protocol (MCP):</strong> Native plugin architecture connecting AI to Jira, GitHub, Notion, and local databases.</li>
                 </ul>
             </div>
@@ -311,7 +320,7 @@
                         </tr>
                         <tr style="border-bottom: 1px solid var(--border);">
                             <td style="padding: 18px 24px; font-weight: 600; color: var(--text-primary);">AI Model Flexibility</td>
-                            <td style="padding: 18px 24px; color: var(--teal); font-weight: 600;">Claude, GPT-4o, Gemini, Ollama</td>
+                            <td style="padding: 18px 24px; color: var(--teal); font-weight: 600;">Claude, OpenAI GPT, Gemini, Ollama</td>
                             <td style="padding: 18px 24px; color: var(--text-secondary);">OpenAI models only</td>
                             <td style="padding: 18px 24px; color: var(--text-secondary);">Single provider locked</td>
                         </tr>
@@ -484,7 +493,7 @@
 
                 <div style="margin-top: 60px; text-align: center;">
                     <p style="margin-bottom: 30px; font-size: 1.1rem;">If you are a product manager, researcher, or analyst who wants to leverage AI's full power without compromising on security and ownership, then ProductOS is built for you.</p>
-                    <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Compare Page Download' })">Run ProductOS via npm</a>
+                    <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer" data-location="compare_cta">Run ProductOS via npm</a>
                 </div>
             </div>
         </div>

@@ -1,0 +1,61 @@
+# ProductOS — Full Reference
+
+> ProductOS (`https://productos-app.site/`) is a free, open-source (Apache-2.0), local-first AI workspace and command center for Product Managers. Built as a local Progressive Web App powered by a Node.js backend (`npx productos`), it stores PRDs, research, and product artifacts as plain Markdown and JSON files on the user's machine and connects to local or cloud LLMs.
+
+## Overview & Identity
+- **Product Name:** ProductOS (package name on npm: `productos`, repository: `AIResearchFactory/productOS`)
+- **Primary Audience:** Product Managers, Technical Product Managers, Product Leaders, Founders, Product Analysts
+- **Website:** https://productos-app.site/
+- **Install / Run Command:** `npx productos` (or `npm install -g productos`)
+- **Runtime Requirements:** Node.js `^20.19.0 || >=22.12.0` on macOS (Apple Silicon & Intel), Windows 10/11, and Linux
+- **License:** Apache-2.0 (100% free and open source; no subscriptions or SaaS lock-in)
+- **Maintainer:** AIResearchFactory
+
+## Architecture & Data Ownership
+- **100% Local Filesystem Storage:** Projects live on the user's machine (e.g., `~/Library/Application Support/productos/` on macOS, `~/.local/share/productos/` on Linux, `%APPDATA%\productos\` on Windows).
+- **Plain Markdown & JSON:** PRDs, research notes, meeting transcripts, and chat histories are stored as plain, human-readable Markdown (`.md`) and JSON metadata files—compatible with VS Code, Obsidian, and Git.
+- **Zero Central Tracking Servers:** ProductOS does not require a cloud account or central SaaS database to run.
+- **OS Keychain + AES-256-GCM Encryption:** API keys and secrets are stored via OS-native secure keychains and AES-256-GCM encryption (`secrets.encrypted.json`).
+
+## Core Capabilities
+1. **Context-Aware Multi-Model AI Chat:**
+   - Supports Anthropic Claude, OpenAI, Google Gemini, local Ollama / LM Studio, LiteLLM, Hosted APIs, and custom company-approved AI CLIs.
+   - `@file` referencing attaches local project context directly into prompts; chats auto-save as Markdown inside each project.
+2. **Silent Learner (Autonomous Local Context Engine):**
+   - Runs locally in the background, indexing workspace documents, meeting notes, PRDs, and terminology without manual dataset tagging or copy-pasting.
+   - Supports hybrid local SLM + cloud LLM routing so fast local models maintain project memory while cloud models handle heavy reasoning only when needed.
+3. **Visual Drag-and-Drop Workflows:**
+   - Build multi-step research pipelines (parallel and sequential/branching steps) to automate quarterly competitive scans, customer transcript synthesis, and release validation.
+4. **Reusable AI Agent Skills:**
+   - Define and share specialized agent templates (e.g., PRD Generators, Competitive Analysts, User Story Breakdown agents) across projects.
+5. **Product Artifact Ontology:**
+   - Organizes work along a structured PM hierarchy: **Roadmap → Initiative → User Story** (plus PRDs, competitive reports, and research logs).
+6. **Model Context Protocol (MCP) Integrations:**
+   - Connect local AI workflows directly to GitHub, Jira, Notion, Slack, Web Search, and custom MCP servers.
+
+## ProductOS vs. Cloud AI & SaaS Tools
+| Capability | ProductOS | ChatGPT Web / Claude Web | Cloud SaaS PM Tools |
+| :--- | :--- | :--- | :--- |
+| **Data Storage** | 100% local Markdown + AES-256-GCM secrets | Vendor cloud servers | Proprietary cloud DB |
+| **Project Context** | Automatic local Silent Learner indexing | Manual copy-paste or isolated chat threads | Static uploaded docs |
+| **Offline Local LLMs** | Native Ollama & LM Studio | Not supported | Not supported |
+| **Model Flexibility** | Claude, OpenAI, Gemini, Ollama, LiteLLM | Single vendor | Single/locked provider |
+| **Integrations** | Model Context Protocol (MCP) | Custom GPT Actions / Connectors | Closed SaaS webhooks |
+| **Pricing** | Free & Open Source (Apache-2.0) | $20–$30/user/month | $25–$50/user/month |
+
+## Frequently Asked Questions
+- **Is ProductOS free?** Yes, 100% free and open-source under the Apache-2.0 license with no paid tiers or credit card requirements.
+- **How does ProductOS handle data privacy?** All project files, notes, transcripts, and chats stay on your local machine as plain Markdown, with API secrets encrypted via AES-256-GCM and your OS keychain.
+- **Can I run local LLMs with ProductOS?** Yes, connect Ollama or LM Studio for 100% offline, air-gapped AI intelligence.
+- **How does ProductOS maintain project context better than web chats?** ProductOS organizes workspaces by project and indexes local transcripts, templates, and product docs automatically via Silent Learner.
+- **Does ProductOS support MCP integrations?** Yes, native MCP connects Jira, GitHub, Notion, Slack, and web search.
+- **What platforms are supported?** macOS, Windows 10/11, and Linux via Node.js 20.19+ or 22.12+ (`npx productos`).
+
+## Canonical Pages & Links
+- **Home:** https://productos-app.site/
+- **Features & Integrations:** https://productos-app.site/features.html
+- **Compare (vs. ChatGPT & Cloud Tools):** https://productos-app.site/compare.html
+- **Data Ownership & Privacy:** https://productos-app.site/data-ownership.html
+- **Frequently Asked Questions:** https://productos-app.site/faq.html
+- **npm Package:** https://www.npmjs.com/package/productos
+- **GitHub Repository:** https://github.com/AIResearchFactory/productOS
