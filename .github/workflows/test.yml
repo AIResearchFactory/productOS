@@ -21,7 +21,8 @@ concurrency:
 
 jobs:
   test:
-    name: Test Suite
+    # Must match the required status check configured on main's branch protection rule
+    name: Test Suite (ubuntu-22.04)
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
