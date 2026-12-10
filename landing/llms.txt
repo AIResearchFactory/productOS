@@ -20,3 +20,4 @@
 ## Distribution & Source
 - [npm package (`productos`)](https://www.npmjs.com/package/productos): Official CLI install via `npx productos`.
 - [GitHub Repository](https://github.com/AIResearchFactory/productOS): Source code, documentation, issues, and Apache-2.0 license.
+- [Full Reference (llms-full.txt)](https://productos-app.site/llms-full.txt): Comprehensive Markdown reference covering architecture, Silent Learner, MCP integrations, comparison table, and FAQs.

@@ -589,9 +589,15 @@ function handleMobileReminderSubmit() {
 
     document.querySelectorAll('a[href*="npmjs.com/package/productos"]').forEach(el => {
         el.addEventListener('click', () => {
+            const location = inferLocation(el);
             window.gtag('event', 'cta_npx_click', {
-                button_location: inferLocation(el),
+                button_location: location,
                 link_url: el.href
+            });
+            window.gtag('event', 'download', {
+                event_category: 'Conversion',
+                event_label: location,
+                button_location: location
             });
         });
     });
