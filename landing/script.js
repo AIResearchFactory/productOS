@@ -294,25 +294,60 @@ function switchDemoTab(button, targetId) {
     const panels = document.querySelectorAll('.demo-tab-panel');
 
     tabs.forEach(t => {
-        t.classList.remove('active');
-        t.setAttribute('aria-selected', 'false');
+        const isTarget = t === button;
+        t.classList.toggle('active', isTarget);
+        t.setAttribute('aria-selected', String(isTarget));
+        t.setAttribute('tabindex', isTarget ? '0' : '-1');
     });
-    panels.forEach(p => p.classList.remove('active'));
-
-    button.classList.add('active');
-    button.setAttribute('aria-selected', 'true');
-    const targetPanel = document.getElementById(targetId);
-    if (targetPanel) {
-        targetPanel.classList.add('active');
-    }
+    panels.forEach(p => {
+        const isTarget = p.id === targetId;
+        p.classList.toggle('active', isTarget);
+        p.hidden = !isTarget;
+        if (isTarget) {
+            p.setAttribute('tabindex', '0');
+        } else {
+            p.removeAttribute('tabindex');
+        }
+    });
 }
+
+(function initDemoTabs() {
+    const tablist = document.querySelector('.demo-tabs[role="tablist"]');
+    if (!tablist) return;
+    const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+    if (!tabs.length) return;
+
+    tablist.addEventListener('keydown', e => {
+        const currentIndex = tabs.indexOf(document.activeElement);
+        if (currentIndex === -1) return;
+
+        let nextIndex = null;
+        if (e.key === 'ArrowRight') {
+            nextIndex = (currentIndex + 1) % tabs.length;
+        } else if (e.key === 'ArrowLeft') {
+            nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+        } else if (e.key === 'Home') {
+            nextIndex = 0;
+        } else if (e.key === 'End') {
+            nextIndex = tabs.length - 1;
+        }
+        if (nextIndex === null) return;
+
+        e.preventDefault();
+        const nextTab = tabs[nextIndex];
+        nextTab.focus();
+        switchDemoTab(nextTab, nextTab.dataset.target);
+    });
+})();
 
 /* ── Interactive Motion Demo ────────────────────────────── */
 (function initMotionDemo() {
     const section = document.getElementById('motion-demo');
     if (!section) return;
 
-    const controls = section.querySelectorAll('[data-demo-stage]');
+    const controlsList = section.querySelector('.motion-controls[role="tablist"]');
+    const controls = Array.from(section.querySelectorAll('[data-demo-stage]'));
+    const stagePanel = document.getElementById('motion-stage-tabpanel');
     const inputTitle = document.getElementById('motion-input-title');
     const inputCopy = document.getElementById('motion-input-copy');
     const brainCopy = document.getElementById('motion-brain-copy');
@@ -413,6 +448,10 @@ function switchDemoTab(button, targetId) {
             const active = control.dataset.demoStage === stage;
             control.classList.toggle('active', active);
             control.setAttribute('aria-selected', String(active));
+            control.setAttribute('tabindex', active ? '0' : '-1');
+            if (active && stagePanel && control.id) {
+                stagePanel.setAttribute('aria-labelledby', control.id);
+            }
         });
 
         // Toggle Preview Screenshots
@@ -451,6 +490,30 @@ function switchDemoTab(button, targetId) {
             }
         });
     });
+
+    if (controlsList && controls.length) {
+        controlsList.addEventListener('keydown', e => {
+            const currentIndex = controls.indexOf(document.activeElement);
+            if (currentIndex === -1) return;
+
+            let nextIndex = null;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                nextIndex = (currentIndex + 1) % controls.length;
+            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                nextIndex = (currentIndex - 1 + controls.length) % controls.length;
+            } else if (e.key === 'Home') {
+                nextIndex = 0;
+            } else if (e.key === 'End') {
+                nextIndex = controls.length - 1;
+            }
+            if (nextIndex === null) return;
+
+            e.preventDefault();
+            const nextControl = controls[nextIndex];
+            nextControl.focus();
+            setStage(nextControl.dataset.demoStage, false);
+        });
+    }
 
     // Pause on hover
     section.addEventListener('mouseenter', () => {
@@ -556,7 +619,7 @@ function handleMobileReminderSubmit() {
                 msg.textContent = '✓ ProductOS link shared!';
                 msg.style.display = 'block';
             }
-            window.gtag('event', 'cta_copy_npx', {
+            window.gtag('event', 'cta_share_npx', {
                 button_location: 'mobile_handoff_share',
                 command: installCommand
             });

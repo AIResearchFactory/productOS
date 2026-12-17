@@ -62,7 +62,7 @@
           "name": "How does Silent Learner maintain project context?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Silent Learner runs locally in the background, indexing meeting notes, PRDs, and project files as you work. It eliminates manual dataset tagging or constant copy-pasting, letting your AI understand team context automatically."
+            "text": "Silent Learner captures metadata from AI interactions and indexes project documents locally when you save, open, or import them, or when you run Optimize Memory (scanning the project root and one folder level below). File changes are broadcast rather than automatically adding new notes to retrieval, retrieval draws from previously scored files, and the general context loader reads fixed context files (README.md, research_log.md) and artifact metadata rather than arbitrary note contents—so attach a new or specific file directly with @file when you want its contents included immediately."
           }
         },
         {
@@ -78,7 +78,7 @@
           "name": "Does ProductOS support 100% offline local LLMs?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. ProductOS connects to Ollama and LM Studio for completely offline, air-gapped AI operations. It can route context memory locally while leveraging cloud LLMs like Claude or GPT-4 only when needed."
+            "text": "Yes. ProductOS connects to Ollama and LM Studio for completely offline, air-gapped AI operations. For Silent Learner deep enrichment, ProductOS uses local heuristic extraction when Auto Router is selected with hosted enrichment disabled, and runs AI-based deep enrichment when Ollama is the active local provider or hosted enrichment is explicitly enabled."
           }
         },
         {
@@ -86,7 +86,7 @@
           "name": "How are API keys and project files secured?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Your API keys are stored in your OS native keychain and encrypted with AES-256-GCM. All workspace files are saved directly on your hard drive in human-readable Markdown format with zero cloud tracking."
+            "text": "API secrets are encrypted with AES-256-GCM and stored in secrets.encrypted.json using a master key in your OS keychain, or in ~/.productos_key on Linux when secret-tool is unavailable (secrets remain AES-256-GCM encrypted, though OS-keychain protection is not guaranteed in that fallback). All workspace files are saved directly on your hard drive as readable Markdown with no central ProductOS document server; default Google Analytics usage telemetry includes a persistent install ID and can be disabled under Anonymous Usage Analytics in settings."
           }
         }
       ]
@@ -203,13 +203,13 @@
             <div class="feature-highlight reveal">
                 <div class="feature-highlight-content">
                     <div class="fh-badge">🎧 Silent Learner</div>
-                    <h2>Autonomous Local Context Engine — <strong>Zero Manual Tagging</strong></h2>
-                    <p>Stop wasting hours building datasets, fine-tuning models, or copy-pasting past meeting transcripts before every query. Silent Learner continuously listens to your local project workspace, meeting notes, PRDs, and team vocabulary — building a private local knowledge layer automatically while you work.</p>
+                    <h2>Local Context Engine — <strong>Zero Manual Tagging</strong></h2>
+                    <p>Stop wasting hours building datasets, fine-tuning models, or copy-pasting context manually. Silent Learner captures interaction metadata, indexes project documents when you save, open, or import them, and scans your workspace on demand when you run Optimize Memory (project root and one folder level below).</p>
                     <ul class="feature-list">
-                        <li><span class="check">✓</span> Passive background indexing — zero setup or dataset tagging required</li>
-                        <li><span class="check">✓</span> Deep project understanding — retains past decisions, meeting context, & team jargon</li>
-                        <li><span class="check">✓</span> Hybrid SLM + LLM routing — uses fast local models for memory & slashes cloud LLM costs</li>
-                        <li><span class="check">✓</span> 100% Private — all indexed project memory stays on your local machine</li>
+                        <li><span class="check">✓</span> Save/open/import indexing plus on-demand Optimize Memory scans — zero dataset tagging required</li>
+                        <li><span class="check">✓</span> Retrieval draws from previously scored files while core context loads README.md, research_log.md, and artifact metadata (attach specific notes anytime with @file)</li>
+                        <li><span class="check">✓</span> Heuristic or AI deep enrichment — uses local heuristic extraction with Auto Router when hosted enrichment is off, or Ollama / enabled hosted providers</li>
+                        <li><span class="check">✓</span> 100% Local Memory Store — all indexed project memory stays on your local machine</li>
                     </ul>
                 </div>
                 <div class="feature-highlight-visual">
@@ -399,7 +399,7 @@
                         <span class="faq-toggle" aria-hidden="true">+</span>
                     </button>
                     <div id="faq-answer-1" class="faq-answer">
-                        <p>Silent Learner runs locally in the background, indexing meeting notes, PRDs, and project files as you work. It eliminates manual dataset tagging or constant copy-pasting, letting your AI understand team context automatically.</p>
+                        <p>Silent Learner captures metadata from AI interactions and indexes project documents locally when you save, open, or import them, or when you run <strong>Optimize Memory</strong> (scanning the project root and one folder level below). File changes are broadcast rather than automatically adding new notes to retrieval, retrieval draws from previously scored files, and the general context loader reads fixed context files (<code>README.md</code>, <code>research_log.md</code>) and artifact metadata rather than arbitrary note contents—so attach a new or specific file directly with <code>@file</code> when you want its contents included immediately.</p>
                     </div>
                 </div>
 
@@ -419,7 +419,7 @@
                         <span class="faq-toggle" aria-hidden="true">+</span>
                     </button>
                     <div id="faq-answer-3" class="faq-answer">
-                        <p>Yes. ProductOS connects to Ollama and LM Studio for completely offline, air-gapped AI operations. It can route context memory locally while leveraging cloud LLMs like Claude or GPT-4 only when needed.</p>
+                        <p>Yes. ProductOS connects to Ollama and LM Studio for completely offline, air-gapped AI operations. For Silent Learner deep enrichment, ProductOS uses local heuristic extraction when Auto Router is selected with hosted enrichment disabled, and runs AI-based deep enrichment when Ollama is the active local provider or hosted enrichment is explicitly enabled.</p>
                     </div>
                 </div>
 
@@ -429,7 +429,7 @@
                         <span class="faq-toggle" aria-hidden="true">+</span>
                     </button>
                     <div id="faq-answer-4" class="faq-answer">
-                        <p>Your API keys are stored in your OS native keychain and encrypted with AES-256-GCM. All workspace files are saved directly on your hard drive in human-readable Markdown format with zero cloud tracking.</p>
+                        <p>API secrets are encrypted with AES-256-GCM and stored in <code>secrets.encrypted.json</code> using a master key in your OS keychain, or in <code>~/.productos_key</code> on Linux when <code>secret-tool</code> is unavailable (secrets remain AES-256-GCM encrypted, though OS-keychain protection is not guaranteed in that fallback). All workspace files are saved directly on your hard drive as readable Markdown with no central ProductOS document server; default Google Analytics usage telemetry includes a persistent install ID and can be disabled under <strong>Anonymous Usage Analytics</strong> in settings.</p>
                     </div>
                 </div>
             </div>

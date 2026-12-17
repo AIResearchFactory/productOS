@@ -85,7 +85,7 @@
           "name": "How does ProductOS retain product context better than ChatGPT?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Unlike generic web chats where you must copy-paste files repeatedly, ProductOS organizes your workspace by project. Meeting transcripts, vision docs, and custom templates are automatically indexed locally and fed to the model in context."
+            "text": "ProductOS organizes your workspace by project, loads core context (README.md, research_log.md, and artifact metadata), and uses Silent Learner to capture interaction metadata and retrieve previously scored files indexed on save/open/import or via Optimize Memory. Because adding a new meeting note broadcasts the file change rather than automatically making its contents retrievable, attach a file with @file whenever you need its contents in chat right away."
           }
         }
       ]
@@ -232,22 +232,22 @@
             <div class="hero-visual reveal reveal-delay-1">
                 <div class="hero-interactive-demo" aria-label="ProductOS interface preview">
                     <div class="demo-tabs" role="tablist" aria-label="ProductOS preview modes">
-                        <button type="button" class="demo-tab active" role="tab" aria-selected="true" data-target="tab-prd" onclick="switchDemoTab(this, 'tab-prd')"><span>01</span> PRD Automation</button>
-                        <button type="button" class="demo-tab" role="tab" aria-selected="false" data-target="tab-chat" onclick="switchDemoTab(this, 'tab-chat')"><span>02</span> Multi-Model Chat</button>
-                        <button type="button" class="demo-tab" role="tab" aria-selected="false" data-target="tab-vault" onclick="switchDemoTab(this, 'tab-vault')"><span>03</span> Private Vault</button>
+                        <button type="button" id="demo-tab-prd" class="demo-tab active" role="tab" aria-selected="true" aria-controls="tab-prd" tabindex="0" data-target="tab-prd" onclick="switchDemoTab(this, 'tab-prd')"><span>01</span> PRD Automation</button>
+                        <button type="button" id="demo-tab-chat" class="demo-tab" role="tab" aria-selected="false" aria-controls="tab-chat" tabindex="-1" data-target="tab-chat" onclick="switchDemoTab(this, 'tab-chat')"><span>02</span> Multi-Model Chat</button>
+                        <button type="button" id="demo-tab-vault" class="demo-tab" role="tab" aria-selected="false" aria-controls="tab-vault" tabindex="-1" data-target="tab-vault" onclick="switchDemoTab(this, 'tab-vault')"><span>03</span> Private Vault</button>
                     </div>
                     <div class="hero-img-wrapper">
                         <div class="window-chrome" aria-hidden="true">
                             <span></span><span></span><span></span>
                             <strong>project workspace</strong>
                         </div>
-                        <div id="tab-prd" class="demo-tab-panel active">
+                        <div id="tab-prd" class="demo-tab-panel active" role="tabpanel" aria-labelledby="demo-tab-prd" tabindex="0">
                             <img src="assets/hero-ui.png" alt="ProductOS PRD Automation interface" class="hero-img hero-img-enhanced" width="640" height="640" fetchpriority="high" loading="eager" />
                         </div>
-                        <div id="tab-chat" class="demo-tab-panel">
+                        <div id="tab-chat" class="demo-tab-panel" role="tabpanel" aria-labelledby="demo-tab-chat" hidden>
                             <img src="assets/workflow-ui.png" alt="ProductOS Multi-Model Chat interface" class="hero-img hero-img-enhanced" loading="lazy" />
                         </div>
-                        <div id="tab-vault" class="demo-tab-panel">
+                        <div id="tab-vault" class="demo-tab-panel" role="tabpanel" aria-labelledby="demo-tab-vault" hidden>
                             <img src="assets/skills-ui.png" alt="ProductOS Private Local Storage interface" class="hero-img hero-img-enhanced" loading="lazy" />
                         </div>
                         <div class="hero-command-strip" aria-hidden="true">
@@ -282,7 +282,7 @@
                 <h2>Watch scattered PM work become one private workspace.</h2>
                 <p>Switch the flow and see how ProductOS keeps research, models, and generated work moving inside the same local command center.</p>
                 <div class="motion-controls" role="tablist" aria-label="Interactive ProductOS workflow demo">
-                    <button type="button" class="motion-control active" data-demo-stage="prd" aria-selected="true" role="tab" id="tab-btn-prd">
+                    <button type="button" class="motion-control active" data-demo-stage="prd" aria-selected="true" aria-controls="motion-stage-tabpanel" tabindex="0" role="tab" id="tab-btn-prd">
                         <span class="motion-control-num">01</span>
                         <span class="motion-control-content">
                             <span class="motion-control-title">PRD from transcript</span>
@@ -290,7 +290,7 @@
                         </span>
                         <span class="motion-control-bar"><span class="motion-control-progress"></span></span>
                     </button>
-                    <button type="button" class="motion-control" data-demo-stage="research" aria-selected="false" role="tab" id="tab-btn-research">
+                    <button type="button" class="motion-control" data-demo-stage="research" aria-selected="false" aria-controls="motion-stage-tabpanel" tabindex="-1" role="tab" id="tab-btn-research">
                         <span class="motion-control-num">02</span>
                         <span class="motion-control-content">
                             <span class="motion-control-title">Competitive scan</span>
@@ -298,7 +298,7 @@
                         </span>
                         <span class="motion-control-bar"><span class="motion-control-progress"></span></span>
                     </button>
-                    <button type="button" class="motion-control" data-demo-stage="vault" aria-selected="false" role="tab" id="tab-btn-vault">
+                    <button type="button" class="motion-control" data-demo-stage="vault" aria-selected="false" aria-controls="motion-stage-tabpanel" tabindex="-1" role="tab" id="tab-btn-vault">
                         <span class="motion-control-num">03</span>
                         <span class="motion-control-content">
                             <span class="motion-control-title">Private memory</span>
@@ -308,7 +308,7 @@
                     </button>
                 </div>
             </div>
-            <div class="motion-stage reveal reveal-delay-1" aria-live="polite">
+            <div id="motion-stage-tabpanel" class="motion-stage reveal reveal-delay-1" role="tabpanel" aria-labelledby="tab-btn-prd" aria-live="polite">
                 <div class="motion-card motion-card--input">
                     <span class="motion-kicker">Input</span>
                     <strong id="motion-input-title">Customer call transcript</strong>
@@ -629,7 +629,7 @@
                         <span class="faq-icon">+</span>
                     </button>
                     <div class="faq-answer">
-                        <p>Unlike generic web chats where you must copy-paste files repeatedly, ProductOS organizes your workspace by project. Meeting transcripts, vision docs, and custom templates are automatically indexed locally and fed to the model in context.</p>
+                        <p>ProductOS organizes your workspace by project, loads core context (<code>README.md</code>, <code>research_log.md</code>, and artifact metadata), and uses Silent Learner to capture interaction metadata and retrieve previously scored files indexed on save/open/import or via <strong>Optimize Memory</strong>. Because adding a new meeting note broadcasts the file change rather than automatically making its contents retrievable, attach a file with <code>@file</code> whenever you need its contents in chat right away.</p>
                     </div>
                 </div>
             </div>

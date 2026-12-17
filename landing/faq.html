@@ -55,7 +55,7 @@
           "name": "What is Silent Learner & Context Engine in ProductOS?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Silent Learner is ProductOS's autonomous local context engine. It continuously listens to your project workspace, meeting notes, and PRD updates while you work—building a private local knowledge layer without requiring manual dataset tagging, training, or constant copy-pasting."
+            "text": "Silent Learner captures metadata from AI interactions and indexes project documents locally when you save, open, or import them, or when you run Optimize Memory (scanning the project root and one folder level below). File changes are broadcast rather than automatically adding new notes to retrieval, and the general context loader reads fixed context files (README.md, research_log.md) and artifact metadata—attach specific files with @file when needed immediately."
           }
         },
         {
@@ -63,7 +63,7 @@
           "name": "Can I run local LLMs with ProductOS?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. ProductOS natively supports local LLM engines like Ollama, LM Studio, and custom CLI tools alongside cloud providers like Claude, GPT-4, and Gemini. It features hybrid routing to use fast local models for project memory and cloud LLMs for complex reasoning."
+            "text": "Yes. ProductOS natively supports local LLM engines like Ollama, LM Studio, and custom CLI tools alongside cloud providers like Claude, GPT-4, and Gemini. For Silent Learner deep enrichment, ProductOS uses local heuristic extraction when Auto Router is selected with hosted enrichment disabled, and runs AI-based deep enrichment when Ollama is the active local provider or hosted enrichment is enabled."
           }
         },
         {
@@ -171,12 +171,12 @@
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
                     <h3 style="color: var(--teal); margin-bottom: 12px;">What is Silent Learner & Context Engine in ProductOS?</h3>
-                    <p>Silent Learner is ProductOS's autonomous local context engine. It continuously listens to your project workspace, meeting notes, and PRD updates while you work—building a private local knowledge layer without requiring manual dataset tagging, training, or constant copy-pasting.</p>
+                    <p>Silent Learner captures metadata from AI interactions and indexes project documents locally when you save, open, or import them, or when you run <strong>Optimize Memory</strong> (scanning the project root and one folder level below). File changes are broadcast rather than automatically adding new notes to retrieval, and the general context loader reads fixed context files (<code>README.md</code>, <code>research_log.md</code>) and artifact metadata—attach specific files with <code>@file</code> when needed immediately.</p>
                 </article>
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
                     <h3 style="color: var(--teal); margin-bottom: 12px;">Can I run local LLMs with ProductOS?</h3>
-                    <p>Yes! You can connect local AI runners like Ollama or LM Studio. ProductOS routes your prompts directly to local HTTP endpoints (e.g. localhost:11434), giving you 100% offline, private AI intelligence without sending a single byte to the cloud. It features hybrid routing to use fast local models for project memory and cloud LLMs for complex reasoning.</p>
+                    <p>Yes! You can connect local AI runners like Ollama or LM Studio. ProductOS routes your prompts directly to local HTTP endpoints (e.g. localhost:11434), giving you 100% offline, private AI intelligence without sending a single byte to the cloud. For Silent Learner deep enrichment, ProductOS uses local heuristic extraction when Auto Router is selected with hosted enrichment disabled, and runs AI-based deep enrichment when Ollama is the active local provider or hosted enrichment is enabled.</p>
                 </article>
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">

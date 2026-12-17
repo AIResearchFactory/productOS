@@ -2204,6 +2204,10 @@ code {
     display: block;
 }
 
+.demo-tab-panel[hidden] {
+    display: none;
+}
+
 .hero-img-enhanced {
     filter: saturate(0.96) contrast(1.06);
     border-radius: 0;

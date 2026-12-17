@@ -23,7 +23,7 @@
    - `@file` referencing attaches local project context directly into prompts; chats auto-save as Markdown inside each project.
 2. **Silent Learner (Autonomous Local Context Engine):**
    - Indexes project documents locally when you save, open, or import them, and scans existing workspace files on demand when you run Optimize (project root and one folder level below) or trigger full project enrichment (`POST /api/projects/:id/enrich`)—without manual dataset tagging or copy-pasting.
-   - Supports hybrid local SLM + cloud LLM routing so fast local models maintain project memory while cloud models handle heavy reasoning only when needed.
+   - Deep enrichment uses local heuristic extraction when Auto Router is selected with hosted enrichment disabled (rather than invoking a configured local model); AI-based deep enrichment runs when Ollama is selected as the active local provider or when hosted enrichment is explicitly enabled.
 3. **Visual Drag-and-Drop Workflows:**
    - Build sequential multi-step AI research pipelines (`agent`, `skill`, and `prompt` steps) to automate quarterly competitive scans, customer transcript synthesis, and release validation.
 4. **Reusable AI Agent Skills:**
