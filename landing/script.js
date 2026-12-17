@@ -487,9 +487,14 @@ function switchDemoTab(button, targetId) {
 
 function copyTextWithFallback(text, onSuccess, onFailure) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(onSuccess).catch(() => {
-            fallbackCopy(text, onSuccess, onFailure);
-        });
+        navigator.clipboard.writeText(text).then(
+            () => {
+                if (onSuccess) onSuccess();
+            },
+            () => {
+                fallbackCopy(text, onSuccess, onFailure);
+            }
+        );
     } else {
         fallbackCopy(text, onSuccess, onFailure);
     }
@@ -501,14 +506,19 @@ function copyTextWithFallback(text, onSuccess, onFailure) {
         textarea.style.opacity = '0';
         document.body.appendChild(textarea);
         textarea.select();
+        let copied = false;
         try {
-            const copied = document.execCommand('copy');
-            if (copied) ok();
-            else if (fail) fail();
+            copied = document.execCommand('copy');
         } catch (err) {
-            if (fail) fail();
+            copied = false;
+        } finally {
+            document.body.removeChild(textarea);
         }
-        document.body.removeChild(textarea);
+        if (copied) {
+            if (ok) ok();
+        } else if (fail) {
+            fail();
+        }
     }
 }
 
@@ -561,13 +571,20 @@ function handleMobileReminderSubmit() {
 
 /* ── GA4 Conversion & AI-Referrer Instrumentation + Hero Copy CTA ── */
 (function initAnalyticsAndCopy() {
-    const ref = (document.referrer || '').toLowerCase();
     const aiDomains = [
         'chatgpt.com', 'chat.openai.com', 'claude.ai', 'anthropic.com',
         'gemini.google.com', 'perplexity.ai', 'copilot.microsoft.com',
         'phind.com', 'you.com', 'poe.com', 'kagi.com'
     ];
-    const matchedAI = aiDomains.find(d => ref.includes(d));
+    let matchedAI = null;
+    if (document.referrer) {
+        try {
+            const refHost = new URL(document.referrer).hostname.toLowerCase();
+            matchedAI = aiDomains.find(d => refHost === d || refHost.endsWith('.' + d)) || null;
+        } catch {
+            matchedAI = null;
+        }
+    }
     if (matchedAI) {
         window.gtag('set', 'user_properties', {
             traffic_origin_type: 'ai_chatbot',
@@ -622,6 +639,7 @@ function handleMobileReminderSubmit() {
         el.addEventListener('click', () => {
             const command = 'npx productos';
             const markCopied = () => {
+                el.classList.remove('copy-failed');
                 el.classList.add('copied');
                 if (labelEl) {
                     labelEl.innerHTML = '✓ Copied: <code>npx productos</code>';
@@ -650,7 +668,32 @@ function handleMobileReminderSubmit() {
                 });
             };
 
-            copyTextWithFallback(command, markCopied);
+            const markCopyFailed = () => {
+                el.classList.remove('copied');
+                el.classList.add('copy-failed');
+                if (labelEl) {
+                    labelEl.innerHTML = 'Copy manually: <code>npx productos</code>';
+                } else {
+                    el.textContent = 'Copy manually: npx productos';
+                }
+                if (statusEl) {
+                    statusEl.textContent = 'Could not copy automatically. Run npx productos manually in your terminal.';
+                }
+                if (resetTimer) clearTimeout(resetTimer);
+                resetTimer = setTimeout(() => {
+                    el.classList.remove('copy-failed');
+                    if (labelEl) {
+                        labelEl.innerHTML = originalHtml;
+                    } else {
+                        el.innerHTML = originalHtml;
+                    }
+                    if (statusEl) {
+                        statusEl.textContent = '';
+                    }
+                }, 4000);
+            };
+
+            copyTextWithFallback(command, markCopied, markCopyFailed);
         });
     });
 })();

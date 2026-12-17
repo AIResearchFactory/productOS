@@ -22,7 +22,7 @@
    - Supports Anthropic Claude (and Claude Code CLI), OpenAI (and OpenAI CLI), Google Gemini (and Gemini CLI), local Ollama, OpenAI-compatible Hosted APIs, Auto Router, and custom company-approved AI CLIs.
    - `@file` referencing attaches local project context directly into prompts; chats auto-save as Markdown inside each project.
 2. **Silent Learner (Autonomous Local Context Engine):**
-   - Runs locally in the background, indexing workspace documents, meeting notes, PRDs, and terminology without manual dataset tagging or copy-pasting.
+   - Indexes project documents locally when you save, open, or import them, and scans existing workspace files on demand when you run Optimize (project root and one folder level below) or trigger full project enrichment (`POST /api/projects/:id/enrich`)—without manual dataset tagging or copy-pasting.
    - Supports hybrid local SLM + cloud LLM routing so fast local models maintain project memory while cloud models handle heavy reasoning only when needed.
 3. **Visual Drag-and-Drop Workflows:**
    - Build sequential multi-step AI research pipelines (`agent`, `skill`, and `prompt` steps) to automate quarterly competitive scans, customer transcript synthesis, and release validation.
@@ -37,7 +37,7 @@
 | Capability | ProductOS | ChatGPT Web / Claude Web | Cloud SaaS PM Tools |
 | :--- | :--- | :--- | :--- |
 | **Data Storage** | 100% local Markdown + AES-256-GCM secrets | Vendor cloud servers | Proprietary cloud DB |
-| **Project Context** | Automatic local Silent Learner indexing | Manual copy-paste or isolated chat threads | Static uploaded docs |
+| **Project Context** | Local Silent Learner indexing (on save/open & on-demand Optimize) | Manual copy-paste or isolated chat threads | Static uploaded docs |
 | **Offline Local LLMs** | Native Ollama & LM Studio | Not supported | Not supported |
 | **Model Flexibility** | Claude, OpenAI, Gemini, Ollama, Hosted APIs, Custom CLIs | Single vendor | Single/locked provider |
 | **Integrations** | Model Context Protocol (MCP) | Custom GPT Actions / Connectors | Closed SaaS webhooks |
@@ -47,9 +47,9 @@
 - **Is ProductOS free?** Yes, 100% free and open-source under the Apache-2.0 license with no paid tiers or credit card requirements.
 - **How does ProductOS handle data privacy?** All project files, notes, transcripts, and chats stay stored locally on your machine as plain Markdown with no central ProductOS tracking or storage server. When you choose a cloud AI provider, your chat messages and any referenced file contents are sent to that selected provider's API (use a local model like Ollama for 100% offline/local inference). API secrets are encrypted with AES-256-GCM using a master key stored in your OS keychain, or in `~/.productos_key` on Linux when `secret-tool` is unavailable (secrets remain encrypted, though OS-keychain protection is not guaranteed in that fallback).
 - **Can I run local LLMs with ProductOS?** Yes, connect Ollama or LM Studio for 100% offline, air-gapped AI intelligence.
-- **How does ProductOS maintain project context better than web chats?** ProductOS organizes workspaces by project and indexes local transcripts, templates, and product docs automatically via Silent Learner.
+- **How does ProductOS maintain project context better than web chats?** ProductOS organizes workspaces by project and indexes a project document when you save, open, or import it. Run Optimize in Silent Learner settings to scan the project root and one folder level below it (or trigger full project enrichment for deeper nested folders).
 - **Does ProductOS support MCP integrations?** Yes, native MCP connects Jira, GitHub, Notion, Slack, and web search.
-- **What platforms are supported?** macOS, Windows 10/11, and Linux via Node.js 20.19+ or 22.12+ (`npx productos`).
+- **What platforms are supported?** macOS, Windows 10/11, and Linux via Node.js `^20.19.0 || >=22.12.0` (`npx productos`).
 
 ## Canonical Pages & Links
 - **Home:** https://productos-app.site/

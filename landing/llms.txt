@@ -1,10 +1,10 @@
 # ProductOS
 
-> ProductOS is a free, open-source (Apache-2.0), local-first AI workspace and command center for Product Managers. Built as a local Progressive Web App powered by a Node.js backend (`npx productos`), it stores PRDs, research, and product artifacts as plain Markdown and JSON files on the user's machine and connects to local or cloud LLMs (Ollama, Anthropic Claude, OpenAI, Google Gemini, LiteLLM).
+> ProductOS is a free, open-source (Apache-2.0), local-first AI workspace and command center for Product Managers. Built as a local Progressive Web App powered by a Node.js backend (`npx productos`), it stores PRDs, research, and product artifacts as plain Markdown and JSON files on the user's machine and connects to local or cloud LLMs (Ollama, Anthropic Claude, OpenAI, Google Gemini, OpenAI-compatible Hosted APIs, custom AI CLIs).
 
 ## Core Facts
 - **Target Audience:** Product Managers, Technical Product Managers, Founders, Product Leaders
-- **Installation:** `npx productos` (requires Node.js 20.19+ or 22.12+; no cloud account or vendor lock-in)
+- **Installation:** `npx productos` (requires Node.js `^20.19.0 || >=22.12.0`; no cloud account or vendor lock-in)
 - **Data Storage:** 100% local filesystem storage (Markdown + JSON) with zero central tracking servers; cloud AI providers receive chat messages and referenced file context when selected (use Ollama for offline local inference). API secrets are encrypted with AES-256-GCM using a master key in the OS keychain, falling back to `~/.productos_key` on Linux when `secret-tool` is unavailable (secrets remain AES-256-GCM encrypted, though OS-keychain protection is not guaranteed in that fallback).
 - **Key Capabilities:** Context-aware AI chat, Silent Learner local context engine, visual drag-and-drop research workflows, reusable AI agent Skills, and Model Context Protocol (MCP) integrations (Jira, GitHub, Notion, Slack)
 - **License:** Apache-2.0 (Free & Open Source)
