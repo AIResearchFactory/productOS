@@ -24,7 +24,7 @@
       "@context": "https://schema.org",
       "@type": "Article",
       "headline": "ProductOS Local Privacy & Security Model",
-      "description": "Comprehensive explanation of local-first encryption, keychain security, and zero-telemetry architecture.",
+      "description": "Comprehensive explanation of local-first encryption, keychain security, and opt-out usage analytics.",
       "author": {
         "@type": "Organization",
         "name": "AIResearchFactory"
@@ -100,8 +100,8 @@
 
             <div style="display: grid; gap: 30px; max-width: 900px;">
                 <section style="background: var(--bg-card); border: 1px solid var(--border); padding: 30px; border-radius: var(--radius-md);">
-                    <h2 style="color: var(--teal); font-size: 1.5rem; margin-bottom: 12px;">1. Zero Central Servers</h2>
-                    <p>ProductOS operates entirely on your local computer. There are no central ProductOS servers tracking your usage, storing your documents, or recording your chat histories.</p>
+                    <h2 style="color: var(--teal); font-size: 1.5rem; margin-bottom: 12px;">1. No Central Document Storage Server</h2>
+                    <p>ProductOS stores your documents and chats locally on your computer with no central ProductOS document storage server. When a cloud AI provider is selected, chat messages, <code>@file</code> references, and automatically included system-prompt excerpts from <code>README.md</code> and <code>research_log.md</code> are sent to that provider (use Ollama for offline local inference). Basic Google Analytics usage telemetry (with a persistent install ID, so pseudonymous) is enabled by default and can be disabled anytime under <strong>Anonymous Usage Analytics</strong> in settings.</p>
                 </section>
 
                 <section style="background: var(--bg-card); border: 1px solid var(--border); padding: 30px; border-radius: var(--radius-md);">

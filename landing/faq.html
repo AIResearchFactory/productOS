@@ -47,7 +47,7 @@
           "name": "How does ProductOS handle data privacy?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "ProductOS is strictly local-first. All your project files, transcripts, PRDs, and chat logs are saved on your local machine using plain Markdown and optional AES-256-GCM encryption. We do not store or send your data to external servers."
+            "text": "ProductOS is strictly local-first for your files: PRDs, transcripts, notes, and chat logs stay on your machine as plain Markdown with no central ProductOS document server. API secrets are encrypted with AES-256-GCM in secrets.encrypted.json using the OS keychain (falling back to ~/.productos_key on Linux without secret-tool). When a cloud AI provider is selected, chat messages, @file references, and automatically included system-prompt excerpts from README.md and research_log.md are sent to that provider (use Ollama for offline local inference). Default Google Analytics usage telemetry includes a persistent install ID (pseudonymous) and can be disabled under Anonymous Usage Analytics in settings."
           }
         },
         {
@@ -166,7 +166,7 @@
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
                     <h3 style="color: var(--teal); margin-bottom: 12px;">How does ProductOS handle data privacy?</h3>
-                    <p>ProductOS is local-first. All your project files, notes, meeting transcripts, and AI conversation logs are saved directly to your local file system as plain Markdown files. Master encryption keys are stored securely in your OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service).</p>
+                    <p>ProductOS is local-first for your files: all project files, notes, meeting transcripts, and AI conversation logs stay on your local filesystem as plain Markdown with no central ProductOS document server. API secrets are encrypted with AES-256-GCM in <code>secrets.encrypted.json</code> using your OS keychain (falling back to <code>~/.productos_key</code> on Linux without <code>secret-tool</code>). When you select a cloud AI provider, chat messages, <code>@file</code> references, and automatically included system-prompt excerpts from <code>README.md</code> and <code>research_log.md</code> are sent to that provider (use Ollama for offline local inference). Default Google Analytics usage telemetry carries a persistent install ID (pseudonymous) and can be disabled under <strong>Anonymous Usage Analytics</strong> in settings.</p>
                 </article>
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">

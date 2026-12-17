@@ -69,7 +69,7 @@
           "name": "How does ProductOS handle data privacy?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "ProductOS stores all your PRDs, notes, transcripts, and AI chats locally on your machine in plain Markdown format with optional AES-256 encryption. We never send your internal data to third-party tracking servers."
+            "text": "ProductOS stores all your PRDs, notes, transcripts, and AI chats locally on your machine in plain Markdown with no central ProductOS document server, and encrypts API secrets with AES-256-GCM in secrets.encrypted.json (master key in the OS keychain, or ~/.productos_key on Linux without secret-tool). When a cloud AI provider is selected, chat messages, @file references, and automatically included system-prompt excerpts from README.md and research_log.md are sent to that provider (use Ollama for offline local inference). Default Google Analytics usage telemetry includes a persistent install ID (pseudonymous) and can be disabled under Anonymous Usage Analytics in settings."
           }
         },
         {
@@ -609,7 +609,7 @@
                         <span class="faq-icon">+</span>
                     </button>
                     <div class="faq-answer">
-                        <p>ProductOS stores all your PRDs, notes, transcripts, and AI chats locally on your machine in plain Markdown format with optional AES-256 encryption. We never send your internal data to third-party tracking servers.</p>
+                        <p>ProductOS stores all your PRDs, notes, transcripts, and AI chats locally on your machine in plain Markdown with no central ProductOS document server, and encrypts API secrets with AES-256-GCM in <code>secrets.encrypted.json</code> (master key in the OS keychain, or <code>~/.productos_key</code> on Linux without <code>secret-tool</code>). When a cloud AI provider is selected, chat messages, <code>@file</code> references, and automatically included system-prompt excerpts from <code>README.md</code> and <code>research_log.md</code> are sent to that provider (use Ollama for offline local inference). Default Google Analytics usage telemetry includes a persistent install ID (pseudonymous) and can be disabled under <strong>Anonymous Usage Analytics</strong> in settings.</p>
                     </div>
                 </div>
 
