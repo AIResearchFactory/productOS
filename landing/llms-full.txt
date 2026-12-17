@@ -15,17 +15,17 @@
 - **100% Local Filesystem Storage:** Projects live on the user's machine (e.g., `~/Library/Application Support/productos/` on macOS, `~/.local/share/productos/` on Linux, `%APPDATA%\productos\` on Windows).
 - **Plain Markdown & JSON:** PRDs, research notes, meeting transcripts, and chat histories are stored as plain, human-readable Markdown (`.md`) and JSON metadata files—compatible with VS Code, Obsidian, and Git.
 - **Zero Central Tracking Servers:** ProductOS does not require a cloud account or central SaaS database to run.
-- **OS Keychain + AES-256-GCM Encryption:** API keys and secrets are stored via OS-native secure keychains and AES-256-GCM encryption (`secrets.encrypted.json`).
+- **OS Keychain + AES-256-GCM Encryption:** API keys and secrets are encrypted with AES-256-GCM (`secrets.encrypted.json`) using a master key stored in the OS keychain. On Linux systems without a working `secret-tool`, the master key falls back to a user-only file at `~/.productos_key` (`0600`) loaded on subsequent starts (secrets remain AES-256-GCM encrypted, though OS-keychain protection is not guaranteed in that fallback configuration).
 
 ## Core Capabilities
 1. **Context-Aware Multi-Model AI Chat:**
-   - Supports Anthropic Claude, OpenAI, Google Gemini, local Ollama / LM Studio, LiteLLM, Hosted APIs, and custom company-approved AI CLIs.
+   - Supports Anthropic Claude (and Claude Code CLI), OpenAI (and OpenAI CLI), Google Gemini (and Gemini CLI), local Ollama, OpenAI-compatible Hosted APIs, Auto Router, and custom company-approved AI CLIs.
    - `@file` referencing attaches local project context directly into prompts; chats auto-save as Markdown inside each project.
 2. **Silent Learner (Autonomous Local Context Engine):**
    - Runs locally in the background, indexing workspace documents, meeting notes, PRDs, and terminology without manual dataset tagging or copy-pasting.
    - Supports hybrid local SLM + cloud LLM routing so fast local models maintain project memory while cloud models handle heavy reasoning only when needed.
 3. **Visual Drag-and-Drop Workflows:**
-   - Build multi-step research pipelines (parallel and sequential/branching steps) to automate quarterly competitive scans, customer transcript synthesis, and release validation.
+   - Build sequential multi-step AI research pipelines (`agent`, `skill`, and `prompt` steps) to automate quarterly competitive scans, customer transcript synthesis, and release validation.
 4. **Reusable AI Agent Skills:**
    - Define and share specialized agent templates (e.g., PRD Generators, Competitive Analysts, User Story Breakdown agents) across projects.
 5. **Product Artifact Ontology:**
@@ -39,13 +39,13 @@
 | **Data Storage** | 100% local Markdown + AES-256-GCM secrets | Vendor cloud servers | Proprietary cloud DB |
 | **Project Context** | Automatic local Silent Learner indexing | Manual copy-paste or isolated chat threads | Static uploaded docs |
 | **Offline Local LLMs** | Native Ollama & LM Studio | Not supported | Not supported |
-| **Model Flexibility** | Claude, OpenAI, Gemini, Ollama, LiteLLM | Single vendor | Single/locked provider |
+| **Model Flexibility** | Claude, OpenAI, Gemini, Ollama, Hosted APIs, Custom CLIs | Single vendor | Single/locked provider |
 | **Integrations** | Model Context Protocol (MCP) | Custom GPT Actions / Connectors | Closed SaaS webhooks |
 | **Pricing** | Free & Open Source (Apache-2.0) | $20–$30/user/month | $25–$50/user/month |
 
 ## Frequently Asked Questions
 - **Is ProductOS free?** Yes, 100% free and open-source under the Apache-2.0 license with no paid tiers or credit card requirements.
-- **How does ProductOS handle data privacy?** All project files, notes, transcripts, and chats stay on your local machine as plain Markdown, with API secrets encrypted via AES-256-GCM and your OS keychain.
+- **How does ProductOS handle data privacy?** All project files, notes, transcripts, and chats stay stored locally on your machine as plain Markdown with no central ProductOS tracking or storage server. When you choose a cloud AI provider, your chat messages and any referenced file contents are sent to that selected provider's API (use a local model like Ollama for 100% offline/local inference). API secrets are encrypted with AES-256-GCM using a master key stored in your OS keychain, or in `~/.productos_key` on Linux when `secret-tool` is unavailable (secrets remain encrypted, though OS-keychain protection is not guaranteed in that fallback).
 - **Can I run local LLMs with ProductOS?** Yes, connect Ollama or LM Studio for 100% offline, air-gapped AI intelligence.
 - **How does ProductOS maintain project context better than web chats?** ProductOS organizes workspaces by project and indexes local transcripts, templates, and product docs automatically via Silent Learner.
 - **Does ProductOS support MCP integrations?** Yes, native MCP connects Jira, GitHub, Notion, Slack, and web search.
