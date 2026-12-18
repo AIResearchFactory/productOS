@@ -9,7 +9,11 @@ function mergeSafeSidecarFields(target, source, preserveIdentity = false) {
   if (!source || typeof source !== 'object' || Array.isArray(source)) return target;
   for (const [key, value] of Object.entries(source)) {
     if (!isSafeKey(key)) continue;
-    if (preserveIdentity && (key === 'id' || key === 'projectId' || key === 'path') && target[key]) {
+    if (
+      preserveIdentity &&
+      (key === 'id' || key === 'projectId' || key === 'path' || key === 'artifactType') &&
+      target[key]
+    ) {
       continue;
     }
     target[key] = value;
@@ -417,6 +421,9 @@ export async function createArtifact(projectId, artifactType, title, subfolder =
   try {
     const sidecarData = await enrichImmediate(projectId, id);
     mergeSafeSidecarFields(artifact, sidecarData, true);
+    if (sidecarData?.artifactType !== artifact.artifactType) {
+      await writeArtifactSidecar(projectId, artifact);
+    }
     await writeManifest(projectId, artifacts);
     queueEnrichment(projectId, id);
   } catch (err) {
@@ -503,10 +510,11 @@ export async function moveArtifact(projectId, artifactId, targetSubfolder = '') 
   }
 
   const artifact = artifacts[index];
-  const normType = artifact.artifactType === 'p_r_d' ? 'prd' : artifact.artifactType;
+  const rawType = artifact.artifactType === 'p_r_d' ? 'prd' : artifact.artifactType;
+  const oldRelPath = normalizeRelativePath(artifact.path || artifact.id);
+  const normType = TYPE_DIRS[rawType] ? rawType : (getArtifactTypeForPath(oldRelPath) || rawType);
   const rootFolder = TYPE_DIRS[normType] || 'artifacts';
   const cleanSubfolder = normalizeArtifactSubfolder(targetSubfolder, rootFolder);
-  const oldRelPath = normalizeRelativePath(artifact.path || artifact.id);
   const baseName = path.posix.basename(oldRelPath);
   const newRelPath = cleanSubfolder ? `${rootFolder}/${cleanSubfolder}/${baseName}` : `${rootFolder}/${baseName}`;
 
@@ -592,6 +600,9 @@ export async function saveArtifact(artifact) {
   try {
     const sidecarData = await enrichImmediate(artifact.projectId, artifact.id);
     mergeSafeSidecarFields(next, sidecarData, true);
+    if (sidecarData?.artifactType !== next.artifactType) {
+      await writeArtifactSidecar(artifact.projectId, next);
+    }
     await writeManifest(artifact.projectId, artifacts);
     queueEnrichment(artifact.projectId, artifact.id);
   } catch (err) {
@@ -780,7 +791,10 @@ export async function convertFileToArtifact(projectId, fileId, artifactType, sub
     
     try {
         const sidecarData = await enrichImmediate(projectId, newId);
-        Object.assign(artifact, sidecarData);
+        mergeSafeSidecarFields(artifact, sidecarData, true);
+        if (sidecarData?.artifactType !== artifact.artifactType) {
+            await writeArtifactSidecar(projectId, artifact);
+        }
         await writeManifest(projectId, artifacts);
         queueEnrichment(projectId, newId);
     } catch (err) {
