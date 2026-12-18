@@ -1362,7 +1362,11 @@ async function handleRequest(req, res) {
       if (oldNorm === newNorm) {
         return sendNoContent(res, 200);
       }
-      if (newNorm.startsWith(`${oldNorm}/`)) {
+      const isCaseInsensitiveFs = process.platform === 'darwin' || process.platform === 'win32';
+      if (
+        newNorm.startsWith(`${oldNorm}/`) ||
+        (isCaseInsensitiveFs && newNorm.toLowerCase().startsWith(`${oldNorm.toLowerCase()}/`))
+      ) {
         return sendError(res, 400, 'Cannot move a folder into itself or one of its subfolders');
       }
       const oldTop = oldNorm.split('/')[0];
@@ -1779,7 +1783,10 @@ async function handleRequest(req, res) {
       if (!body?.project_id || !body?.artifact_id) {
         return sendError(res, 400, 'project_id and artifact_id are required');
       }
-      const targetFolder = typeof body.target_folder === 'string' ? body.target_folder : '';
+      if (body.target_folder !== undefined && body.target_folder !== null && typeof body.target_folder !== 'string') {
+        return sendError(res, 400, 'target_folder must be a string');
+      }
+      const targetFolder = body.target_folder ?? '';
       const updated = await moveArtifact(body.project_id, body.artifact_id, targetFolder);
       broadcast('artifacts-changed', { projectId: body.project_id });
       return sendJson(res, 200, updated);

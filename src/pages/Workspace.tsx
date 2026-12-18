@@ -716,11 +716,29 @@ export default function Workspace() {
     }
   };
 
+  const flushOpenEditor = async (target: { filePath?: string; folderPrefix?: string }) => {
+    const promises: Promise<unknown>[] = [];
+    window.dispatchEvent(new CustomEvent('productos:flush-active-editor', {
+      detail: { ...target, promises }
+    }));
+    if (promises.length > 0) {
+      await Promise.allSettled(promises);
+    }
+  };
+
+  const suppressEditorUnmountFlush = (target: { filePath?: string; folderPrefix?: string }) => {
+    window.dispatchEvent(new CustomEvent('productos:suppress-editor-flush', {
+      detail: target
+    }));
+  };
+
   const handleMoveArtifact = async (artifact: Artifact, targetSubfolder: string) => {
     try {
       const oldPath = getArtifactFilePath(artifact);
+      await flushOpenEditor({ filePath: oldPath });
       const moved = await appApi.moveArtifact(artifact.projectId, artifact.id, targetSubfolder);
       const newPath = getArtifactFilePath(moved);
+      suppressEditorUnmountFlush({ filePath: oldPath });
 
       setOpenDocuments(prev => prev.map(doc =>
         (doc.id === oldPath || doc.id === artifact.id)
@@ -752,7 +770,9 @@ export default function Workspace() {
   const handleRenameArtifactFolder = async (oldPath: string, newPath: string) => {
     if (!activeProject) return;
     try {
+      await flushOpenEditor({ folderPrefix: `${oldPath}/` });
       await appApi.renameFolder(activeProject.id, oldPath, newPath);
+      suppressEditorUnmountFlush({ folderPrefix: `${oldPath}/` });
       const rewritePath = (p: string) =>
         p.startsWith(`${oldPath}/`) ? `${newPath}${p.slice(oldPath.length)}` : p;
 
@@ -787,15 +807,14 @@ export default function Workspace() {
     if (!activeProject) return;
     try {
       await appApi.deleteFolder(activeProject.id, folderPath);
-      const remainingDocs = openDocuments.filter(doc => !doc.id.startsWith(`${folderPath}/`));
-      setOpenDocuments(remainingDocs);
-      if (activeDocument?.id.startsWith(`${folderPath}/`)) {
-        const nextDoc = remainingDocs[remainingDocs.length - 1] || getProductHomeDocument(activeProject);
-        if (remainingDocs.length === 0) {
-          setOpenDocuments([nextDoc]);
-        }
-        setActiveDocument(nextDoc);
-      }
+      suppressEditorUnmountFlush({ folderPrefix: `${folderPath}/` });
+      const fallbackPool = openDocuments.filter(doc => !doc.id.startsWith(`${folderPath}/`));
+      const fallbackDoc = fallbackPool[fallbackPool.length - 1] || getProductHomeDocument(activeProject);
+      setOpenDocuments(prev => {
+        const remainingDocs = prev.filter(doc => !doc.id.startsWith(`${folderPath}/`));
+        return remainingDocs.length === 0 ? [getProductHomeDocument(activeProject)] : remainingDocs;
+      });
+      setActiveDocument(prev => (prev?.id.startsWith(`${folderPath}/`) ? fallbackDoc : prev));
       if (activeArtifactId?.startsWith(`${folderPath}/`)) {
         setActiveArtifactId(undefined);
       }
@@ -1534,7 +1553,9 @@ export default function Workspace() {
     try {
       if (fileId === newName) return;
 
+      await flushOpenEditor({ filePath: fileId });
       await appApi.renameFile(projectId, fileId, newName);
+      suppressEditorUnmountFlush({ filePath: fileId });
 
       // Update open documents if the renamed file is open
       setOpenDocuments(prev => prev.map(doc => {
@@ -2754,9 +2775,11 @@ export default function Workspace() {
               onInstall={install}
               onDeleteArtifact={async (artifact: Artifact) => {
                 try {
+                  const artPath = getArtifactFilePath(artifact);
                   await appApi.deleteArtifact(artifact.projectId, artifact.id, artifact.artifactType);
+                  suppressEditorUnmountFlush({ filePath: artPath });
                   setArtifacts(prev => prev.filter(a => a.id !== artifact.id));
-                  handleDocumentClose(getArtifactFilePath(artifact));
+                  handleDocumentClose(artPath);
                   if (activeArtifactId === artifact.id) setActiveArtifactId(undefined);
                   toast({ title: 'Deleted', description: `Artifact "${artifact.title}" deleted` });
                 } catch (error) {

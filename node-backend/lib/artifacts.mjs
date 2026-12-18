@@ -98,7 +98,28 @@ export function getArtifactTypeForPath(relPath) {
   return Object.entries(TYPE_DIRS).find(([_, folder]) => folder === canonicalFolder)?.[0] || null;
 }
 
-export function normalizeArtifactSubfolder(subfolder, canonicalTypeFolder = null) {
+const manifestLocks = new Map();
+
+async function withManifestLock(projectId, fn) {
+  const prev = manifestLocks.get(projectId) || Promise.resolve();
+  let release;
+  const next = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chain = prev.then(() => next, () => next);
+  manifestLocks.set(projectId, chain);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (manifestLocks.get(projectId) === chain) {
+      manifestLocks.delete(projectId);
+    }
+  }
+}
+
+export function normalizeArtifactSubfolder(subfolder) {
   if (subfolder === undefined || subfolder === null || subfolder === '') {
     return '';
   }
@@ -119,13 +140,6 @@ export function normalizeArtifactSubfolder(subfolder, canonicalTypeFolder = null
       const err = new Error(`Invalid artifact subfolder segment: ${seg || '(empty)'}`);
       err.statusCode = 400;
       throw err;
-    }
-  }
-
-  if (canonicalTypeFolder && segments.length > 0) {
-    const firstLower = segments[0].toLowerCase();
-    if (firstLower === canonicalTypeFolder.toLowerCase() || normalizeArtifactFolder(segments[0]) === canonicalTypeFolder) {
-      segments.shift();
     }
   }
 
@@ -192,6 +206,17 @@ async function moveCommentsForPath(projectPath, oldRelPath, newRelPath) {
     }
   } catch (err) {
     console.warn(`[Artifacts] Failed to move comments from ${oldRelPath} to ${newRelPath}:`, err.message);
+  }
+}
+
+async function removeCommentsForPath(projectPath, relPath) {
+  try {
+    const commentsDir = await safeJoin(projectPath, '.metadata', 'comments');
+    const commentsName = normalizeRelativePath(relPath).replace(/\//g, '__') + '.json';
+    const commentsPath = await safeJoin(commentsDir, commentsName);
+    await fs.rm(commentsPath, { force: true });
+  } catch (err) {
+    console.warn(`[Artifacts] Failed to remove comments for ${relPath}:`, err.message);
   }
 }
 
@@ -379,60 +404,62 @@ export async function listArtifacts(projectId) {
 }
 
 export async function createArtifact(projectId, artifactType, title, subfolder = '') {
-  const project = await getProjectById(projectId);
-  const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
-  const { artifacts } = await readManifest(projectId);
-  const folder = TYPE_DIRS[normType] || 'artifacts';
-  const cleanSubfolder = normalizeArtifactSubfolder(subfolder, folder);
-  const dirRel = cleanSubfolder ? `${folder}/${cleanSubfolder}` : folder;
-  await safeJoin(project.path, dirRel);
+  return withManifestLock(projectId, async () => {
+    const project = await getProjectById(projectId);
+    const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
+    const { artifacts } = await readManifest(projectId);
+    const folder = TYPE_DIRS[normType] || 'artifacts';
+    const cleanSubfolder = normalizeArtifactSubfolder(subfolder);
+    const dirRel = cleanSubfolder ? `${folder}/${cleanSubfolder}` : folder;
+    await safeJoin(project.path, dirRel);
 
-  const slug = slugify(title);
-  const isTaken = async (candidateRel) => {
-    if (artifacts.some((artifact) => artifact.id === candidateRel || artifact.path === candidateRel)) {
-      return true;
+    const slug = slugify(title);
+    const isTaken = async (candidateRel) => {
+      if (artifacts.some((artifact) => artifact.id === candidateRel || artifact.path === candidateRel)) {
+        return true;
+      }
+      return await pathExists(await safeJoin(project.path, candidateRel));
+    };
+
+    let id = `${dirRel}/${slug}.md`;
+    let i = 2;
+    while (await isTaken(id)) {
+      id = `${dirRel}/${slug}-${i++}.md`;
     }
-    return await pathExists(await safeJoin(project.path, candidateRel));
-  };
-
-  let id = `${dirRel}/${slug}.md`;
-  let i = 2;
-  while (await isTaken(id)) {
-    id = `${dirRel}/${slug}-${i++}.md`;
-  }
-  const now = new Date().toISOString();
-  const artifact = {
-    id,
-    artifactType: normType,
-    title,
-    content: `# ${title}\n`,
-    projectId: projectId,
-    sourceRefs: [],
-    confidence: undefined,
-    created: now,
-    updated: now,
-    metadata: {},
-    path: id, // id is now the relPath
-  };
-  artifacts.push(artifact);
-  await writeManifest(projectId, artifacts);
-  await fs.writeFile(await getArtifactFilePath(projectId, normType, id), artifact.content, 'utf8');
-  
-  try {
-    const sidecarData = await enrichImmediate(projectId, id);
-    mergeSafeSidecarFields(artifact, sidecarData, true);
-    if (sidecarData?.artifactType !== artifact.artifactType) {
+    const now = new Date().toISOString();
+    const artifact = {
+      id,
+      artifactType: normType,
+      title,
+      content: `# ${title}\n`,
+      projectId: projectId,
+      sourceRefs: [],
+      confidence: undefined,
+      created: now,
+      updated: now,
+      metadata: {},
+      path: id, // id is now the relPath
+    };
+    artifacts.push(artifact);
+    await writeManifest(projectId, artifacts);
+    await fs.writeFile(await getArtifactFilePath(projectId, normType, id), artifact.content, 'utf8');
+    
+    try {
+      const sidecarData = await enrichImmediate(projectId, id);
+      mergeSafeSidecarFields(artifact, sidecarData, true);
+      if (sidecarData?.artifactType !== artifact.artifactType) {
+        await writeArtifactSidecar(projectId, artifact);
+      }
+      await writeManifest(projectId, artifacts);
+      queueEnrichment(projectId, id);
+    } catch (err) {
+      console.error('[Artifacts] Failed to run progressive enrichment on create:', err.message);
       await writeArtifactSidecar(projectId, artifact);
     }
-    await writeManifest(projectId, artifacts);
-    queueEnrichment(projectId, id);
-  } catch (err) {
-    console.error('[Artifacts] Failed to run progressive enrichment on create:', err.message);
-    await writeArtifactSidecar(projectId, artifact);
-  }
-  await recordArtifactKnowledgeEvent(projectId, 'create', artifact);
-  
-  return artifact;
+    await recordArtifactKnowledgeEvent(projectId, 'create', artifact);
+    
+    return artifact;
+  });
 }
 
 export async function listArtifactFolders(projectId, artifactType = null) {
@@ -500,66 +527,82 @@ export async function moveArtifact(projectId, artifactId, targetSubfolder = '') 
     throw err;
   }
 
-  const project = await getProjectById(projectId);
-  const { artifacts } = await readManifest(projectId);
-  const index = artifacts.findIndex((item) => item.id === artifactId || item.path === artifactId);
-  if (index === -1) {
-    const err = new Error(`Artifact not found: ${artifactId}`);
-    err.statusCode = 404;
-    throw err;
-  }
+  return withManifestLock(projectId, async () => {
+    const project = await getProjectById(projectId);
+    const { artifacts } = await readManifest(projectId);
+    const index = artifacts.findIndex((item) => item.id === artifactId || item.path === artifactId);
+    if (index === -1) {
+      const err = new Error(`Artifact not found: ${artifactId}`);
+      err.statusCode = 404;
+      throw err;
+    }
 
-  const artifact = artifacts[index];
-  const rawType = artifact.artifactType === 'p_r_d' ? 'prd' : artifact.artifactType;
-  const oldRelPath = normalizeRelativePath(artifact.path || artifact.id);
-  const normType = TYPE_DIRS[rawType] ? rawType : (getArtifactTypeForPath(oldRelPath) || rawType);
-  const rootFolder = TYPE_DIRS[normType] || 'artifacts';
-  const cleanSubfolder = normalizeArtifactSubfolder(targetSubfolder, rootFolder);
-  const baseName = path.posix.basename(oldRelPath);
-  const newRelPath = cleanSubfolder ? `${rootFolder}/${cleanSubfolder}/${baseName}` : `${rootFolder}/${baseName}`;
+    const artifact = artifacts[index];
+    const rawType = artifact.artifactType === 'p_r_d' ? 'prd' : artifact.artifactType;
+    const oldRelPath = normalizeRelativePath(artifact.path || artifact.id);
+    const normType = TYPE_DIRS[rawType] ? rawType : (getArtifactTypeForPath(oldRelPath) || rawType);
+    const rootFolder = TYPE_DIRS[normType] || 'artifacts';
+    const cleanSubfolder = normalizeArtifactSubfolder(targetSubfolder);
+    const baseName = path.posix.basename(oldRelPath);
+    const newRelPath = cleanSubfolder ? `${rootFolder}/${cleanSubfolder}/${baseName}` : `${rootFolder}/${baseName}`;
 
-  if (newRelPath === oldRelPath) {
-    return artifact;
-  }
+    if (newRelPath === oldRelPath) {
+      return artifact;
+    }
 
-  const sourcePath = await safeJoin(project.path, oldRelPath);
-  const targetPath = await safeJoin(project.path, newRelPath);
+    const sourcePath = await safeJoin(project.path, oldRelPath);
+    const targetPath = await safeJoin(project.path, newRelPath);
 
-  if (!(await pathExists(sourcePath))) {
-    const err = new Error(`Source artifact file not found: ${oldRelPath}`);
-    err.statusCode = 404;
-    throw err;
-  }
+    let sourceStat;
+    try {
+      sourceStat = await fs.lstat(sourcePath);
+    } catch {
+      const err = new Error(`Source artifact file not found: ${oldRelPath}`);
+      err.statusCode = 404;
+      throw err;
+    }
 
-  const isCaseOnly = oldRelPath.toLowerCase() === newRelPath.toLowerCase();
-  if (!isCaseOnly) {
-    if (artifacts.some((a) => a.id === newRelPath || a.path === newRelPath) || await pathExists(targetPath)) {
+    let isSameInode = false;
+    try {
+      const targetStat = await fs.lstat(targetPath);
+      if (sourceStat.dev === targetStat.dev && sourceStat.ino === targetStat.ino) {
+        isSameInode = true;
+      } else {
+        const err = new Error(`An artifact named "${baseName}" already exists in the destination folder`);
+        err.statusCode = 409;
+        throw err;
+      }
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+
+    if (!isSameInode && artifacts.some((a) => a.id === newRelPath || a.path === newRelPath)) {
       const err = new Error(`An artifact named "${baseName}" already exists in the destination folder`);
       err.statusCode = 409;
       throw err;
     }
-  }
 
-  await fs.mkdir(path.dirname(targetPath), { recursive: true });
-  await fs.rename(sourcePath, targetPath);
+    await fs.mkdir(path.dirname(targetPath), { recursive: true });
+    await fs.rename(sourcePath, targetPath);
 
-  await moveAndUpdateSidecar(project.path, oldRelPath, newRelPath, normType);
-  await moveCommentsForPath(project.path, oldRelPath, newRelPath);
+    await moveAndUpdateSidecar(project.path, oldRelPath, newRelPath, normType);
+    await moveCommentsForPath(project.path, oldRelPath, newRelPath);
 
-  const now = new Date().toISOString();
-  const updatedArtifact = {
-    ...artifact,
-    id: newRelPath,
-    path: newRelPath,
-    ...(artifact.resource ? { resource: newRelPath } : {}),
-    artifactType: normType,
-    updated: now,
-  };
-  artifacts[index] = updatedArtifact;
-  await writeManifest(projectId, artifacts);
-  await recordArtifactKnowledgeEvent(projectId, 'move', updatedArtifact, { from: oldRelPath, to: newRelPath });
+    const now = new Date().toISOString();
+    const updatedArtifact = {
+      ...artifact,
+      id: newRelPath,
+      path: newRelPath,
+      ...(artifact.resource ? { resource: newRelPath } : {}),
+      artifactType: normType,
+      updated: now,
+    };
+    artifacts[index] = updatedArtifact;
+    await writeManifest(projectId, artifacts);
+    await recordArtifactKnowledgeEvent(projectId, 'move', updatedArtifact, { from: oldRelPath, to: newRelPath });
 
-  return updatedArtifact;
+    return updatedArtifact;
+  });
 }
 
 export async function getArtifact(projectId, artifactId) {
@@ -574,84 +617,91 @@ export async function getArtifact(projectId, artifactId) {
 }
 
 export async function saveArtifact(artifact) {
-  const normType = artifact.artifactType === 'p_r_d' ? 'prd' : artifact.artifactType;
-  const { artifacts } = await readManifest(artifact.projectId);
-  const index = artifacts.findIndex((item) => item.id === artifact.id);
-  
-  // Extract title from H1 if present to keep manifest in sync
-  let title = artifact.title;
-  if (artifact.content) {
-    const match = artifact.content.match(/^#\s+(.+)$/m);
-    if (match) {
-      const extracted = match[1].trim();
-      // Only update if it's not empty and different
-      if (extracted && extracted !== title) {
-        title = extracted;
+  return withManifestLock(artifact.projectId, async () => {
+    const normType = artifact.artifactType === 'p_r_d' ? 'prd' : artifact.artifactType;
+    const { artifacts } = await readManifest(artifact.projectId);
+    const index = artifacts.findIndex((item) => item.id === artifact.id);
+    
+    // Extract title from H1 if present to keep manifest in sync
+    let title = artifact.title;
+    if (artifact.content) {
+      const match = artifact.content.match(/^#\s+(.+)$/m);
+      if (match) {
+        const extracted = match[1].trim();
+        // Only update if it's not empty and different
+        if (extracted && extracted !== title) {
+          title = extracted;
+        }
       }
     }
-  }
 
-  const next = { ...artifact, artifactType: normType, title, updated: new Date().toISOString() };
-  if (index >= 0) artifacts[index] = next;
-  else artifacts.push(next);
-  await writeManifest(artifact.projectId, artifacts);
-  await fs.writeFile(await getArtifactFilePath(artifact.projectId, normType, artifact.id), next.content || '', 'utf8');
-  
-  try {
-    const sidecarData = await enrichImmediate(artifact.projectId, artifact.id);
-    mergeSafeSidecarFields(next, sidecarData, true);
-    if (sidecarData?.artifactType !== next.artifactType) {
+    const next = { ...artifact, artifactType: normType, title, updated: new Date().toISOString() };
+    if (index >= 0) artifacts[index] = next;
+    else artifacts.push(next);
+    await writeManifest(artifact.projectId, artifacts);
+    await fs.writeFile(await getArtifactFilePath(artifact.projectId, normType, artifact.id), next.content || '', 'utf8');
+    
+    try {
+      const sidecarData = await enrichImmediate(artifact.projectId, artifact.id);
+      mergeSafeSidecarFields(next, sidecarData, true);
+      if (sidecarData?.artifactType !== next.artifactType) {
+        await writeArtifactSidecar(artifact.projectId, next);
+      }
+      await writeManifest(artifact.projectId, artifacts);
+      queueEnrichment(artifact.projectId, artifact.id);
+    } catch (err) {
+      console.error('[Artifacts] Failed to run progressive enrichment on save:', err.message);
       await writeArtifactSidecar(artifact.projectId, next);
     }
-    await writeManifest(artifact.projectId, artifacts);
-    queueEnrichment(artifact.projectId, artifact.id);
-  } catch (err) {
-    console.error('[Artifacts] Failed to run progressive enrichment on save:', err.message);
-    await writeArtifactSidecar(artifact.projectId, next);
-  }
-  await recordArtifactKnowledgeEvent(artifact.projectId, 'update', next);
+    await recordArtifactKnowledgeEvent(artifact.projectId, 'update', next);
+  });
 }
 
 export async function deleteArtifact(projectId, artifactId) {
-  const { artifacts } = await readManifest(projectId);
-  const artifact = artifacts.find((item) => item.id === artifactId);
-  await writeManifest(projectId, artifacts.filter((item) => item.id !== artifactId));
-  if (artifact) {
-    await fs.rm(await getArtifactFilePath(projectId, artifact.artifactType, artifact.id), { force: true });
-    const project = await getProjectById(projectId);
-    const jsonPath = await safeJoin(project.path, getSidecarPath(artifact.path));
-    await fs.rm(jsonPath, { force: true });
-    await recordArtifactKnowledgeEvent(projectId, 'delete', artifact);
-  } else {
-    await recordArtifactKnowledgeEvent(projectId, 'delete', { id: artifactId, path: artifactId }, { message: 'artifact missing from manifest' });
-  }
+  return withManifestLock(projectId, async () => {
+    const { artifacts } = await readManifest(projectId);
+    const artifact = artifacts.find((item) => item.id === artifactId);
+    await writeManifest(projectId, artifacts.filter((item) => item.id !== artifactId));
+    if (artifact) {
+      await fs.rm(await getArtifactFilePath(projectId, artifact.artifactType, artifact.id), { force: true });
+      const project = await getProjectById(projectId);
+      const jsonPath = await safeJoin(project.path, getSidecarPath(artifact.path));
+      await fs.rm(jsonPath, { force: true });
+      await removeCommentsForPath(project.path, artifact.path);
+      await recordArtifactKnowledgeEvent(projectId, 'delete', artifact);
+    } else {
+      await recordArtifactKnowledgeEvent(projectId, 'delete', { id: artifactId, path: artifactId }, { message: 'artifact missing from manifest' });
+    }
+  });
 }
 
 export async function updateArtifactMetadata(projectId, artifactId, updates) {
-  const { artifacts } = await readManifest(projectId);
-  let index = artifacts.findIndex((item) => item.id === artifactId || item.path === artifactId);
-  if (index === -1) {
-    index = artifacts.findIndex((item) => path.parse(item.id).name === artifactId);
-  }
-  if (index === -1) {
-    const error = new Error(`Artifact not found: ${artifactId}`);
-    error.statusCode = 404;
-    throw error;
-  }
-  
-  // Only update fields that are actually provided (not undefined)
-  const cleanUpdates = Object.fromEntries(
-    Object.entries(updates).filter(([_, v]) => v !== undefined)
-  );
-  
-  if (cleanUpdates.artifactType === 'p_r_d') {
-    cleanUpdates.artifactType = 'prd';
-  }
-  
-  artifacts[index] = { ...artifacts[index], ...cleanUpdates, updated: new Date().toISOString() };
-  await writeManifest(projectId, artifacts);
-  await writeArtifactSidecar(projectId, artifacts[index]);
-  await recordArtifactKnowledgeEvent(projectId, 'update', artifacts[index], { message: 'metadata updated' });
+  return withManifestLock(projectId, async () => {
+    const { artifacts } = await readManifest(projectId);
+    let index = artifacts.findIndex((item) => item.id === artifactId || item.path === artifactId);
+    if (index === -1) {
+      index = artifacts.findIndex((item) => path.parse(item.id).name === artifactId);
+    }
+    if (index === -1) {
+      const error = new Error(`Artifact not found: ${artifactId}`);
+      error.statusCode = 404;
+      throw error;
+    }
+    
+    // Only update fields that are actually provided (not undefined)
+    const cleanUpdates = Object.fromEntries(
+      Object.entries(updates).filter(([_, v]) => v !== undefined)
+    );
+    
+    if (cleanUpdates.artifactType === 'p_r_d') {
+      cleanUpdates.artifactType = 'prd';
+    }
+    
+    artifacts[index] = { ...artifacts[index], ...cleanUpdates, updated: new Date().toISOString() };
+    await writeManifest(projectId, artifacts);
+    await writeArtifactSidecar(projectId, artifacts[index]);
+    await recordArtifactKnowledgeEvent(projectId, 'update', artifacts[index], { message: 'metadata updated' });
+  });
 }
 
 export async function importArtifact(projectId, artifactType, sourcePath, subfolder = '') {
@@ -681,129 +731,133 @@ export async function importArtifact(projectId, artifactType, sourcePath, subfol
 }
 
 export async function convertFileToArtifact(projectId, fileId, artifactType, subfolder = '') {
-    const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
-    const project = await getProjectById(projectId);
-    const sourcePath = await safeJoin(project.path, fileId);
-    
-    try {
-        await fs.access(sourcePath);
-    } catch (e) {
-        throw new Error(`Source file not found: ${fileId}`);
-    }
-
-    if (!fileId.toLowerCase().endsWith('.md')) {
-        throw new Error('Only Markdown (.md) files are supported for conversion.');
-    }
-
-    const { artifacts } = await readManifest(projectId);
-    const folder = TYPE_DIRS[normType] || 'artifacts';
-    const cleanSubfolder = normalizeArtifactSubfolder(subfolder, folder);
-    const dirRel = cleanSubfolder ? `${folder}/${cleanSubfolder}` : folder;
-    await safeJoin(project.path, dirRel);
-    const fileName = path.basename(fileId);
-    
-    const checkExists = async (relPath) => {
-        if (artifacts.some((artifact) => artifact.id === relPath || artifact.path === relPath)) {
-            return true;
-        }
-        const fullPath = await safeJoin(project.path, relPath);
-        try {
-            await fs.access(fullPath);
-            return true;
-        } catch {
-            return false;
-        }
-    };
-
-    let newId = `${dirRel}/${fileName}`;
-    let i = 2;
-    while (await checkExists(newId)) {
-        const stem = path.parse(fileName).name;
-        const ext = path.parse(fileName).ext;
-        newId = `${dirRel}/${stem}-${i++}${ext}`;
-    }
-
-    const targetPath = await safeJoin(project.path, newId);
-    await fs.mkdir(path.dirname(targetPath), { recursive: true });
-
-    await fs.rename(sourcePath, targetPath);
-
-    // Move and update the sidecar if it exists
-    try {
-        const oldSidecarRel = getSidecarPath(fileId);
-        const newSidecarRel = getSidecarPath(newId);
-        const oldSidecarPath = await safeJoin(project.path, oldSidecarRel);
-        const newSidecarPath = await safeJoin(project.path, newSidecarRel);
+    return withManifestLock(projectId, async () => {
+        const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
+        const project = await getProjectById(projectId);
+        const sourcePath = await safeJoin(project.path, fileId);
         
-        let sidecarExists = false;
         try {
-            await fs.access(oldSidecarPath);
-            sidecarExists = true;
-        } catch {}
-        
-        if (sidecarExists) {
-            await fs.mkdir(path.dirname(newSidecarPath), { recursive: true });
-            await fs.rename(oldSidecarPath, newSidecarPath);
-            
-            // Read and update the sidecar contents
-            const sidecarData = JSON.parse(await fs.readFile(newSidecarPath, 'utf8'));
-            sidecarData.id = newId;
-            sidecarData.artifactType = normType;
-            sidecarData.resource = newId;
-            if (sidecarData.path) sidecarData.path = newId;
-            sidecarData.updated = new Date().toISOString();
-            
-            await fs.writeFile(newSidecarPath, JSON.stringify(sidecarData, null, 2), 'utf8');
+            await fs.access(sourcePath);
+        } catch (e) {
+            throw new Error(`Source file not found: ${fileId}`);
         }
-    } catch (err) {
-        console.warn(`[Artifacts] Failed to move/update sidecar on conversion:`, err.message);
-    }
 
-    let title = path.parse(fileName).name;
-    let content = '';
-    if (fileName.endsWith('.md')) {
-        try {
-            content = await fs.readFile(targetPath, 'utf8');
-            const titleLine = content.split('\n').find(l => l.startsWith('# '));
-            if (titleLine) {
-                title = titleLine.replace('# ', '').trim();
+        if (!fileId.toLowerCase().endsWith('.md')) {
+            throw new Error('Only Markdown (.md) files are supported for conversion.');
+        }
+
+        const { artifacts } = await readManifest(projectId);
+        const folder = TYPE_DIRS[normType] || 'artifacts';
+        const cleanSubfolder = normalizeArtifactSubfolder(subfolder);
+        const dirRel = cleanSubfolder ? `${folder}/${cleanSubfolder}` : folder;
+        await safeJoin(project.path, dirRel);
+        const fileName = path.basename(fileId);
+        
+        const checkExists = async (relPath) => {
+            if (artifacts.some((artifact) => artifact.id === relPath || artifact.path === relPath)) {
+                return true;
             }
-        } catch (e) {}
-    }
+            const fullPath = await safeJoin(project.path, relPath);
+            try {
+                await fs.access(fullPath);
+                return true;
+            } catch {
+                return false;
+            }
+        };
 
-    const now = new Date().toISOString();
-    const artifact = {
-        id: newId,
-        artifactType: normType,
-        title,
-        content: content,
-        projectId: projectId,
-        sourceRefs: [],
-        confidence: undefined,
-        created: now,
-        updated: now,
-        metadata: {},
-        path: newId,
-    };
-    
-    artifacts.push(artifact);
-    await writeManifest(projectId, artifacts);
-    
-    try {
-        const sidecarData = await enrichImmediate(projectId, newId);
-        mergeSafeSidecarFields(artifact, sidecarData, true);
-        if (sidecarData?.artifactType !== artifact.artifactType) {
+        let newId = `${dirRel}/${fileName}`;
+        let i = 2;
+        while (await checkExists(newId)) {
+            const stem = path.parse(fileName).name;
+            const ext = path.parse(fileName).ext;
+            newId = `${dirRel}/${stem}-${i++}${ext}`;
+        }
+
+        const targetPath = await safeJoin(project.path, newId);
+        await fs.mkdir(path.dirname(targetPath), { recursive: true });
+
+        await fs.rename(sourcePath, targetPath);
+
+        // Move and update the sidecar if it exists
+        try {
+            const oldSidecarRel = getSidecarPath(fileId);
+            const newSidecarRel = getSidecarPath(newId);
+            const oldSidecarPath = await safeJoin(project.path, oldSidecarRel);
+            const newSidecarPath = await safeJoin(project.path, newSidecarRel);
+            
+            let sidecarExists = false;
+            try {
+                await fs.access(oldSidecarPath);
+                sidecarExists = true;
+            } catch {}
+            
+            if (sidecarExists) {
+                await fs.mkdir(path.dirname(newSidecarPath), { recursive: true });
+                await fs.rename(oldSidecarPath, newSidecarPath);
+                
+                // Read and update the sidecar contents
+                const sidecarData = JSON.parse(await fs.readFile(newSidecarPath, 'utf8'));
+                sidecarData.id = newId;
+                sidecarData.artifactType = normType;
+                sidecarData.resource = newId;
+                if (sidecarData.path) sidecarData.path = newId;
+                sidecarData.updated = new Date().toISOString();
+                
+                await fs.writeFile(newSidecarPath, JSON.stringify(sidecarData, null, 2), 'utf8');
+            }
+        } catch (err) {
+            console.warn(`[Artifacts] Failed to move/update sidecar on conversion:`, err.message);
+        }
+
+        await moveCommentsForPath(project.path, fileId, newId);
+
+        let title = path.parse(fileName).name;
+        let content = '';
+        if (fileName.endsWith('.md')) {
+            try {
+                content = await fs.readFile(targetPath, 'utf8');
+                const titleLine = content.split('\n').find(l => l.startsWith('# '));
+                if (titleLine) {
+                    title = titleLine.replace('# ', '').trim();
+                }
+            } catch (e) {}
+        }
+
+        const now = new Date().toISOString();
+        const artifact = {
+            id: newId,
+            artifactType: normType,
+            title,
+            content: content,
+            projectId: projectId,
+            sourceRefs: [],
+            confidence: undefined,
+            created: now,
+            updated: now,
+            metadata: {},
+            path: newId,
+        };
+        
+        artifacts.push(artifact);
+        await writeManifest(projectId, artifacts);
+        
+        try {
+            const sidecarData = await enrichImmediate(projectId, newId);
+            mergeSafeSidecarFields(artifact, sidecarData, true);
+            if (sidecarData?.artifactType !== artifact.artifactType) {
+                await writeArtifactSidecar(projectId, artifact);
+            }
+            await writeManifest(projectId, artifacts);
+            queueEnrichment(projectId, newId);
+        } catch (err) {
+            console.error('[Artifacts] Failed to run progressive enrichment on convert:', err.message);
             await writeArtifactSidecar(projectId, artifact);
         }
-        await writeManifest(projectId, artifacts);
-        queueEnrichment(projectId, newId);
-    } catch (err) {
-        console.error('[Artifacts] Failed to run progressive enrichment on convert:', err.message);
-        await writeArtifactSidecar(projectId, artifact);
-    }
-    await recordArtifactKnowledgeEvent(projectId, 'convert', artifact, { source: fileId });
-    
-    return artifact;
+        await recordArtifactKnowledgeEvent(projectId, 'convert', artifact, { source: fileId });
+        
+        return artifact;
+    });
 }
 
 export async function exportArtifact(projectId, artifactId, artifactType, targetPath, exportFormat) {
@@ -1004,198 +1058,206 @@ async function ensureArtifactSidecars(projectId, projectPath, manifest) {
 }
 
 export async function reconcileArtifacts(projectId) {
-    const project = await getProjectById(projectId);
-    let { artifacts: manifest, fromFile, changed: manifestChanged } = await readManifest(projectId);
-    let changed = !fromFile || manifestChanged;
+    return withManifestLock(projectId, async () => {
+        const project = await getProjectById(projectId);
+        let { artifacts: manifest, fromFile, changed: manifestChanged } = await readManifest(projectId);
+        let changed = !fromFile || manifestChanged;
 
-    const removeResult = await removeMissingArtifactsFromManifest(project.path, manifest);
-    manifest = removeResult.manifest;
-    changed = changed || removeResult.changed;
+        const removeResult = await removeMissingArtifactsFromManifest(project.path, manifest);
+        manifest = removeResult.manifest;
+        changed = changed || removeResult.changed;
 
-    const migrateResult = await migrateLegacyArtifacts(project.path, manifest);
-    manifest = migrateResult.manifest;
-    changed = changed || migrateResult.changed;
+        const migrateResult = await migrateLegacyArtifacts(project.path, manifest);
+        manifest = migrateResult.manifest;
+        changed = changed || migrateResult.changed;
 
-    const discoverResult = await discoverNewArtifacts(projectId, project.path, manifest);
-    manifest = discoverResult.manifest;
-    changed = changed || discoverResult.changed;
+        const discoverResult = await discoverNewArtifacts(projectId, project.path, manifest);
+        manifest = discoverResult.manifest;
+        changed = changed || discoverResult.changed;
 
-    const sidecarResult = await ensureArtifactSidecars(projectId, project.path, manifest);
-    changed = changed || sidecarResult.changed;
+        const sidecarResult = await ensureArtifactSidecars(projectId, project.path, manifest);
+        changed = changed || sidecarResult.changed;
 
-    // Align logical artifactType with physical directory folders
-    for (const artifact of manifest) {
-        if (artifact.path && artifact.path.includes('/')) {
-            const folder = artifact.path.split('/')[0];
-            const canonicalFolder = normalizeArtifactFolder(folder);
-            if (canonicalFolder) {
-                const correctType = Object.entries(TYPE_DIRS).find(([_, f]) => f === canonicalFolder)?.[0];
-                if (correctType && artifact.artifactType !== correctType) {
-                    console.log(`[Artifacts] Realigning artifact type for ${artifact.id}: ${artifact.artifactType} -> ${correctType}`);
-                    artifact.artifactType = correctType;
-                    changed = true;
-                    try {
-                        await writeArtifactSidecar(projectId, artifact);
-                    } catch (err) {
-                        console.error(`[Artifacts] Failed to write aligned sidecar for ${artifact.id}:`, err.message);
+        // Align logical artifactType with physical directory folders
+        for (const artifact of manifest) {
+            if (artifact.path && artifact.path.includes('/')) {
+                const folder = artifact.path.split('/')[0];
+                const canonicalFolder = normalizeArtifactFolder(folder);
+                if (canonicalFolder) {
+                    const correctType = Object.entries(TYPE_DIRS).find(([_, f]) => f === canonicalFolder)?.[0];
+                    if (correctType && artifact.artifactType !== correctType) {
+                        console.log(`[Artifacts] Realigning artifact type for ${artifact.id}: ${artifact.artifactType} -> ${correctType}`);
+                        artifact.artifactType = correctType;
+                        changed = true;
+                        try {
+                            await writeArtifactSidecar(projectId, artifact);
+                        } catch (err) {
+                            console.error(`[Artifacts] Failed to write aligned sidecar for ${artifact.id}:`, err.message);
+                        }
                     }
                 }
             }
         }
-    }
 
-    if (changed) {
-        await writeManifest(projectId, manifest);
-        await recordArtifactKnowledgeEvent(projectId, 'reconcile', null, { count: manifest.length, message: 'artifact manifest reconciled' });
-    }
-    return manifest.length;
+        if (changed) {
+            await writeManifest(projectId, manifest);
+            await recordArtifactKnowledgeEvent(projectId, 'reconcile', null, { count: manifest.length, message: 'artifact manifest reconciled' });
+        }
+        return manifest.length;
+    });
 }
 
 export async function handleFileRename(projectId, oldName, newName) {
-    const project = await getProjectById(projectId);
-    const oldNorm = normalizeRelativePath(oldName);
-    const newNorm = normalizeRelativePath(newName);
-    const alignedType = getArtifactTypeForPath(newNorm);
+    return withManifestLock(projectId, async () => {
+        const project = await getProjectById(projectId);
+        const oldNorm = normalizeRelativePath(oldName);
+        const newNorm = normalizeRelativePath(newName);
+        const alignedType = getArtifactTypeForPath(newNorm);
 
-    // Check if it exists in manifest
-    const { artifacts } = await readManifest(projectId);
-    const artifactIndex = artifacts.findIndex(a => a.id === oldNorm || a.path === oldNorm || a.id === oldName || a.path === oldName);
-    
-    if (artifactIndex !== -1) {
-        const artifact = artifacts[artifactIndex];
-        artifact.id = newNorm;
-        artifact.path = newNorm;
-        if (artifact.resource) artifact.resource = newNorm;
-        if (alignedType) artifact.artifactType = alignedType;
-        artifact.updated = new Date().toISOString();
-        await writeManifest(projectId, artifacts);
-    }
+        // Check if it exists in manifest
+        const { artifacts } = await readManifest(projectId);
+        const artifactIndex = artifacts.findIndex(a => a.id === oldNorm || a.path === oldNorm || a.id === oldName || a.path === oldName);
+        
+        if (artifactIndex !== -1) {
+            const artifact = artifacts[artifactIndex];
+            artifact.id = newNorm;
+            artifact.path = newNorm;
+            if (artifact.resource) artifact.resource = newNorm;
+            if (alignedType) artifact.artifactType = alignedType;
+            artifact.updated = new Date().toISOString();
+            await writeManifest(projectId, artifacts);
+        }
 
-    // Rename sidecar & comments if present
-    await moveAndUpdateSidecar(project.path, oldNorm, newNorm, alignedType);
-    await moveCommentsForPath(project.path, oldNorm, newNorm);
+        // Rename sidecar & comments if present
+        await moveAndUpdateSidecar(project.path, oldNorm, newNorm, alignedType);
+        await moveCommentsForPath(project.path, oldNorm, newNorm);
+    });
 }
 
 export async function handleFolderRename(projectId, oldFolderPath, newFolderPath) {
-    const project = await getProjectById(projectId);
-    const oldPrefix = normalizeRelativePath(oldFolderPath);
-    const newPrefix = normalizeRelativePath(newFolderPath);
-    if (!oldPrefix || !newPrefix || oldPrefix === newPrefix) return;
+    return withManifestLock(projectId, async () => {
+        const project = await getProjectById(projectId);
+        const oldPrefix = normalizeRelativePath(oldFolderPath);
+        const newPrefix = normalizeRelativePath(newFolderPath);
+        if (!oldPrefix || !newPrefix || oldPrefix === newPrefix) return;
 
-    const { artifacts } = await readManifest(projectId);
-    const now = new Date().toISOString();
-    let changed = false;
+        const { artifacts } = await readManifest(projectId);
+        const now = new Date().toISOString();
+        let changed = false;
 
-    for (const artifact of artifacts) {
-        const artPath = normalizeRelativePath(artifact.path || artifact.id);
-        if (artPath === oldPrefix || artPath.startsWith(`${oldPrefix}/`)) {
-            const suffix = artPath.slice(oldPrefix.length);
-            const updatedPath = `${newPrefix}${suffix}`;
-            const alignedType = getArtifactTypeForPath(updatedPath);
-            artifact.id = updatedPath;
-            artifact.path = updatedPath;
-            if (artifact.resource) artifact.resource = updatedPath;
-            if (alignedType) artifact.artifactType = alignedType;
-            artifact.updated = now;
-            changed = true;
+        for (const artifact of artifacts) {
+            const artPath = normalizeRelativePath(artifact.path || artifact.id);
+            if (artPath === oldPrefix || artPath.startsWith(`${oldPrefix}/`)) {
+                const suffix = artPath.slice(oldPrefix.length);
+                const updatedPath = `${newPrefix}${suffix}`;
+                const alignedType = getArtifactTypeForPath(updatedPath);
+                artifact.id = updatedPath;
+                artifact.path = updatedPath;
+                if (artifact.resource) artifact.resource = updatedPath;
+                if (alignedType) artifact.artifactType = alignedType;
+                artifact.updated = now;
+                changed = true;
+            }
         }
-    }
 
-    // Update all .json sidecars inside the renamed directory tree
-    try {
-        const canonicalProjectPath = await fs.realpath(project.path).catch(() => path.resolve(project.path));
-        const newDirFull = await safeJoin(project.path, newPrefix);
-        if (await pathExists(newDirFull)) {
-            const relMdFiles = await walkMarkdownFiles(newDirFull, canonicalProjectPath);
-            for (const relMdPath of relMdFiles) {
-                const jsonPath = await safeJoin(project.path, getSidecarPath(relMdPath));
-                if (await pathExists(jsonPath)) {
-                    try {
-                        const sidecarData = safeJsonParse(await fs.readFile(jsonPath, 'utf8'));
-                        if (sidecarData && typeof sidecarData === 'object' && !Array.isArray(sidecarData)) {
-                            const alignedType = getArtifactTypeForPath(relMdPath);
-                            sidecarData.id = relMdPath;
-                            sidecarData.resource = relMdPath;
-                            if (sidecarData.path) sidecarData.path = relMdPath;
-                            if (alignedType) sidecarData.artifactType = alignedType;
-                            sidecarData.updated = now;
-                            await fs.writeFile(jsonPath, JSON.stringify(sidecarData, null, 2), 'utf8');
+        // Update all .json sidecars inside the renamed directory tree
+        try {
+            const canonicalProjectPath = await fs.realpath(project.path).catch(() => path.resolve(project.path));
+            const newDirFull = await safeJoin(project.path, newPrefix);
+            if (await pathExists(newDirFull)) {
+                const relMdFiles = await walkMarkdownFiles(newDirFull, canonicalProjectPath);
+                for (const relMdPath of relMdFiles) {
+                    const jsonPath = await safeJoin(project.path, getSidecarPath(relMdPath));
+                    if (await pathExists(jsonPath)) {
+                        try {
+                            const sidecarData = safeJsonParse(await fs.readFile(jsonPath, 'utf8'));
+                            if (sidecarData && typeof sidecarData === 'object' && !Array.isArray(sidecarData)) {
+                                const alignedType = getArtifactTypeForPath(relMdPath);
+                                sidecarData.id = relMdPath;
+                                sidecarData.resource = relMdPath;
+                                if (sidecarData.path) sidecarData.path = relMdPath;
+                                if (alignedType) sidecarData.artifactType = alignedType;
+                                sidecarData.updated = now;
+                                await fs.writeFile(jsonPath, JSON.stringify(sidecarData, null, 2), 'utf8');
+                            }
+                        } catch (err) {
+                            console.warn(`[Artifacts] Failed to update sidecar for ${relMdPath}:`, err.message);
                         }
-                    } catch (err) {
-                        console.warn(`[Artifacts] Failed to update sidecar for ${relMdPath}:`, err.message);
                     }
                 }
             }
+        } catch (err) {
+            console.warn(`[Artifacts] Failed to walk renamed folder ${newPrefix}:`, err.message);
         }
-    } catch (err) {
-        console.warn(`[Artifacts] Failed to walk renamed folder ${newPrefix}:`, err.message);
-    }
 
-    // Rename comment files matching the folder prefix
-    try {
-        const commentsDir = await safeJoin(project.path, '.metadata', 'comments');
-        if (await pathExists(commentsDir)) {
-            const oldCommentPrefix = oldPrefix.replace(/\//g, '__') + '__';
-            const newCommentPrefix = newPrefix.replace(/\//g, '__') + '__';
-            const entries = await fs.readdir(commentsDir);
-            for (const entry of entries) {
-                if (entry.startsWith(oldCommentPrefix) && entry.endsWith('.json')) {
-                    const updatedName = newCommentPrefix + entry.slice(oldCommentPrefix.length);
-                    await fs.rename(
-                        await safeJoin(commentsDir, entry),
-                        await safeJoin(commentsDir, updatedName)
-                    );
+        // Rename comment files matching the folder prefix
+        try {
+            const commentsDir = await safeJoin(project.path, '.metadata', 'comments');
+            if (await pathExists(commentsDir)) {
+                const oldCommentPrefix = oldPrefix.replace(/\//g, '__') + '__';
+                const newCommentPrefix = newPrefix.replace(/\//g, '__') + '__';
+                const entries = await fs.readdir(commentsDir);
+                for (const entry of entries) {
+                    if (entry.startsWith(oldCommentPrefix) && entry.endsWith('.json')) {
+                        const updatedName = newCommentPrefix + entry.slice(oldCommentPrefix.length);
+                        await fs.rename(
+                            await safeJoin(commentsDir, entry),
+                            await safeJoin(commentsDir, updatedName)
+                        );
+                    }
                 }
             }
+        } catch (err) {
+            console.warn(`[Artifacts] Failed to rename comments for folder ${oldPrefix}:`, err.message);
         }
-    } catch (err) {
-        console.warn(`[Artifacts] Failed to rename comments for folder ${oldPrefix}:`, err.message);
-    }
 
-    if (changed) {
-        await writeManifest(projectId, artifacts);
-        await recordArtifactKnowledgeEvent(projectId, 'rename-folder', null, {
-            from: oldPrefix,
-            to: newPrefix,
-            message: `renamed folder ${oldPrefix} -> ${newPrefix}`,
-        });
-    }
+        if (changed) {
+            await writeManifest(projectId, artifacts);
+            await recordArtifactKnowledgeEvent(projectId, 'rename-folder', null, {
+                from: oldPrefix,
+                to: newPrefix,
+                message: `renamed folder ${oldPrefix} -> ${newPrefix}`,
+            });
+        }
+    });
 }
 
 export async function handleFolderDelete(projectId, folderPath) {
-    const project = await getProjectById(projectId);
-    const prefix = normalizeRelativePath(folderPath);
-    if (!prefix) return;
+    return withManifestLock(projectId, async () => {
+        const project = await getProjectById(projectId);
+        const prefix = normalizeRelativePath(folderPath);
+        if (!prefix) return;
 
-    const { artifacts } = await readManifest(projectId);
-    const remaining = artifacts.filter((artifact) => {
-        const artPath = normalizeRelativePath(artifact.path || artifact.id);
-        return artPath !== prefix && !artPath.startsWith(`${prefix}/`);
-    });
-
-    if (remaining.length !== artifacts.length) {
-        await writeManifest(projectId, remaining);
-        await recordArtifactKnowledgeEvent(projectId, 'delete-folder', null, {
-            folder: prefix,
-            removedCount: artifacts.length - remaining.length,
-            message: `deleted folder ${prefix}`,
+        const { artifacts } = await readManifest(projectId);
+        const remaining = artifacts.filter((artifact) => {
+            const artPath = normalizeRelativePath(artifact.path || artifact.id);
+            return artPath !== prefix && !artPath.startsWith(`${prefix}/`);
         });
-    }
 
-    // Clean up any orphaned comment files inside the deleted folder
-    try {
-        const commentsDir = await safeJoin(project.path, '.metadata', 'comments');
-        if (await pathExists(commentsDir)) {
-            const commentPrefix = prefix.replace(/\//g, '__') + '__';
-            const entries = await fs.readdir(commentsDir);
-            for (const entry of entries) {
-                if (entry.startsWith(commentPrefix) && entry.endsWith('.json')) {
-                    await fs.rm(await safeJoin(commentsDir, entry), { force: true });
+        if (remaining.length !== artifacts.length) {
+            await writeManifest(projectId, remaining);
+            await recordArtifactKnowledgeEvent(projectId, 'delete-folder', null, {
+                folder: prefix,
+                removedCount: artifacts.length - remaining.length,
+                message: `deleted folder ${prefix}`,
+            });
+        }
+
+        // Clean up any orphaned comment files inside the deleted folder
+        try {
+            const commentsDir = await safeJoin(project.path, '.metadata', 'comments');
+            if (await pathExists(commentsDir)) {
+                const commentPrefix = prefix.replace(/\//g, '__') + '__';
+                const entries = await fs.readdir(commentsDir);
+                for (const entry of entries) {
+                    if (entry.startsWith(commentPrefix) && entry.endsWith('.json')) {
+                        await fs.rm(await safeJoin(commentsDir, entry), { force: true });
+                    }
                 }
             }
+        } catch (err) {
+            console.warn(`[Artifacts] Failed to clean up comments for deleted folder ${prefix}:`, err.message);
         }
-    } catch (err) {
-        console.warn(`[Artifacts] Failed to clean up comments for deleted folder ${prefix}:`, err.message);
-    }
+    });
 }
 

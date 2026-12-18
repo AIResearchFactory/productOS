@@ -120,9 +120,10 @@ const DropdownMenuContent = React.forwardRef<
   if (align === 'start') {
     style.left = `${Math.max(8, Math.min(triggerRect.left, viewportWidth - 220))}px`;
   } else if (align === 'end') {
-    style.right = `${Math.max(8, viewportWidth - triggerRect.right)}px`;
+    const rightOffset = Math.max(8, viewportWidth - triggerRect.right);
+    style.right = `${Math.min(rightOffset, Math.max(8, viewportWidth - 216))}px`;
   } else {
-    style.left = `${triggerRect.left + triggerRect.width / 2}px`;
+    style.left = `${Math.max(108, Math.min(triggerRect.left + triggerRect.width / 2, viewportWidth - 108))}px`;
     style.transform = 'translateX(-50%)';
   }
 

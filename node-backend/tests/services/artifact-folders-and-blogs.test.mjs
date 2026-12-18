@@ -255,15 +255,28 @@ test('Regression guards: duplicate stem lookup, deep type realignment, nested de
   const realigned = await getArtifact(projectId, 'presentations/2026/q3/deck.md');
   assert.strictEqual(realigned.artifactType, 'presentation');
 
-  // 3. Nested delete removes sidecar (regression for bca281bb)
+  // 3. Nested delete removes sidecar and comments (regression for bca281bb)
+  await fs.mkdir(path.join(projectPath, '.metadata', 'comments'), { recursive: true });
+  const q1Comments = path.join(projectPath, '.metadata', 'comments', 'prds__q1__overview.md.json');
+  await fs.writeFile(q1Comments, JSON.stringify([{ id: 'c-del', text: 'Delete me' }]), 'utf8');
   await deleteArtifact(projectId, q1.id);
   await assert.rejects(() => fs.access(path.join(projectPath, 'prds', 'q1', 'overview.json')));
+  await assert.rejects(() => fs.access(q1Comments));
 
-  // 4. convertFileToArtifact supports subfolder & rejects non-.md (regression for be9f1e21)
+  // 4. convertFileToArtifact supports subfolder, moves comments, & rejects non-.md (regression for be9f1e21)
   await fs.writeFile(path.join(projectPath, 'draft.md'), '# Blog Draft\nHello world', 'utf8');
+  const draftComments = path.join(projectPath, '.metadata', 'comments', 'draft.md.json');
+  await fs.writeFile(draftComments, JSON.stringify([{ id: 'c-conv', text: 'Keep comment' }]), 'utf8');
   const converted = await convertFileToArtifact(projectId, 'draft.md', 'blog', '2026');
   assert.strictEqual(converted.id, 'blogs/2026/draft.md');
   assert.strictEqual(converted.artifactType, 'blog');
+  await assert.rejects(() => fs.access(draftComments));
+  const convertedComments = path.join(projectPath, '.metadata', 'comments', 'blogs__2026__draft.md.json');
+  assert.strictEqual(JSON.parse(await fs.readFile(convertedComments, 'utf8')).length, 1);
+
+  // 4b. Subfolder named identically to canonical root (prds/prds) is preserved
+  const nestedSameName = await createArtifact(projectId, 'prd', 'Meta PRD', 'prds');
+  assert.strictEqual(nestedSameName.id, 'prds/prds/meta-prd.md');
   await fs.writeFile(path.join(projectPath, 'image.png'), 'binary', 'utf8');
   await assert.rejects(() => convertFileToArtifact(projectId, 'image.png', 'blog', '2026'), /only markdown/i);
 
@@ -342,6 +355,14 @@ test('HTTP server endpoints handle artifact folders, moves, renames, deletes, an
       body: JSON.stringify({ comments: [{ id: 'c1', text: 'Need NFRs', status: 'open' }] }),
     });
     assert.strictEqual(res.status, 200);
+
+    // Reject non-string target_folder on move
+    res = await fetch(`${baseUrl}/api/artifacts/move`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, artifact_id: prdArt.id, target_folder: 123 }),
+    });
+    assert.strictEqual(res.status, 400);
 
     // Move PRD into prds/q3-launch
     res = await fetch(`${baseUrl}/api/artifacts/move`, {

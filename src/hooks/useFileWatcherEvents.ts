@@ -99,7 +99,7 @@ export function useFileWatcherEvents({
         }, 120000);
 
         return () => clearInterval(interval);
-    }, [enabled, activeProject?.id, setWorkflows, setArtifacts]);
+    }, [enabled, activeProject?.id, setWorkflows, setArtifacts, setArtifactFolders]);
 
     useEffect(() => {
         appApi.setEventStreamEnabled?.(enabled);

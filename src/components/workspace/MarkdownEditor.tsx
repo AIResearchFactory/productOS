@@ -242,6 +242,7 @@ export default function MarkdownEditor({
   const hasChangesRef = useRef(hasChanges);
   const projectIdRef = useRef(projectId);
   const activeDocNameRef = useRef(activeDoc.name);
+  const suppressFlushRef = useRef(false);
 
   useEffect(() => {
     contentRef.current = content;
@@ -250,10 +251,49 @@ export default function MarkdownEditor({
     activeDocNameRef.current = activeDoc.name;
   }, [content, hasChanges, projectId, activeDoc.name]);
 
+  useEffect(() => {
+    const matchesTarget = (detail?: { filePath?: string; folderPrefix?: string }) => {
+      const docName = activeDocNameRef.current;
+      if (!docName) return false;
+      if (!detail?.filePath && !detail?.folderPrefix) return true;
+      if (detail.filePath && docName === detail.filePath) return true;
+      if (detail.folderPrefix && docName.startsWith(detail.folderPrefix)) return true;
+      return false;
+    };
+
+    const handleFlushEditor = (e: Event) => {
+      const detail = (e as CustomEvent<{ filePath?: string; folderPrefix?: string; promises?: Promise<unknown>[] }>).detail;
+      if (!matchesTarget(detail)) return;
+      if (hasChangesRef.current && projectIdRef.current && activeDocNameRef.current && !suppressFlushRef.current) {
+        hasChangesRef.current = false;
+        setHasChanges(false);
+        const promise = appApi
+          .writeMarkdownFile(projectIdRef.current, activeDocNameRef.current, contentRef.current)
+          .catch(() => {});
+        detail?.promises?.push(promise);
+      }
+    };
+
+    const handleSuppressFlush = (e: Event) => {
+      const detail = (e as CustomEvent<{ filePath?: string; folderPrefix?: string }>).detail;
+      if (matchesTarget(detail)) {
+        suppressFlushRef.current = true;
+        hasChangesRef.current = false;
+      }
+    };
+
+    window.addEventListener('productos:flush-active-editor', handleFlushEditor);
+    window.addEventListener('productos:suppress-editor-flush', handleSuppressFlush);
+    return () => {
+      window.removeEventListener('productos:flush-active-editor', handleFlushEditor);
+      window.removeEventListener('productos:suppress-editor-flush', handleSuppressFlush);
+    };
+  }, []);
+
   // Flush unsaved edits on unmount when editor key changes on tab switch
   useEffect(() => {
     return () => {
-      if (hasChangesRef.current && projectIdRef.current && activeDocNameRef.current) {
+      if (!suppressFlushRef.current && hasChangesRef.current && projectIdRef.current && activeDocNameRef.current) {
         appApi.writeMarkdownFile(projectIdRef.current, activeDocNameRef.current, contentRef.current).catch(() => {});
       }
     };

@@ -178,6 +178,12 @@ function buildArtifactTree(typeDir: string, items: Artifact[], explicitFolders: 
       if (a.isFolder && b.isFolder) return a.name.localeCompare(b.name);
       return (a.artifact?.title || a.name).localeCompare(b.artifact?.title || b.name);
     });
+    for (const node of arr) {
+      if (node.isFolder && node.children.size > 0) {
+        const sortedChildren = sortMap(node.children);
+        node.children = new Map(sortedChildren.map((child) => [child.isFolder ? child.name : `file:${child.artifact?.id || child.path}`, child]));
+      }
+    }
     return arr;
   };
 
@@ -563,6 +569,9 @@ export default function Sidebar(props: SidebarProps) {
           setArtifactMoveDialog({ open: true, artifact: matchedArtifact });
           return;
         }
+        if (isArtifactFilePath(targetId)) {
+          return;
+        }
         setMoveDialog({
           open: true,
           projectId: activeProject.id,
@@ -878,11 +887,7 @@ export default function Sidebar(props: SidebarProps) {
     return nodes.map((node) => {
       if (node.isFolder) {
         const isExpanded = expandedArtifactFolders.has(node.path);
-        const childNodes = Array.from(node.children.values()).sort((a, b) => {
-          if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
-          if (a.isFolder && b.isFolder) return a.name.localeCompare(b.name);
-          return (a.artifact?.title || a.name).localeCompare(b.artifact?.title || b.name);
-        });
+        const childNodes = Array.from(node.children.values());
 
         return (
           <div key={`artifact-folder-${node.path}`} className="space-y-0.5">
@@ -908,7 +913,7 @@ export default function Sidebar(props: SidebarProps) {
                     )}
                     <span className="truncate font-semibold">{node.name}</span>
                   </button>
-                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -1566,7 +1571,7 @@ export default function Sidebar(props: SidebarProps) {
                                           <TypeIcon className="w-3 h-3 shrink-0" />
                                           <span className="truncate">{config.label}</span>
                                         </div>
-                                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                                           <button
                                             type="button"
                                             onClick={() => setArtifactFolderDialog({
@@ -1906,12 +1911,23 @@ export default function Sidebar(props: SidebarProps) {
           onOpenChange={(open) => !open && setRenameDialog(null)}
           currentName={renameDialog.currentName}
           title={renameDialog.isFolder ? 'Rename Folder' : renameDialog.artifact ? 'Rename Output' : 'Rename File'}
-          description={renameDialog.isFolder ? 'Enter a new path or name for this folder.' : 'Update the name and save when you are ready.'}
+          description={
+            renameDialog.isArtifactFolder
+              ? 'Enter a new name or subfolder path (relative to this artifact category).'
+              : renameDialog.isFolder
+                ? 'Enter a new path or name for this folder.'
+                : 'Update the name and save when you are ready.'
+          }
           onConfirm={async (newName) => {
             const trimmed = newName.trim().replace(/^\/+|\/+$/g, '');
             if (!trimmed || trimmed === renameDialog.currentName) return;
             if (renameDialog.isFolder && renameDialog.isArtifactFolder && renameDialog.artifactTypeDir) {
-              const newFullPath = `${renameDialog.artifactTypeDir}/${trimmed}`;
+              const typePrefix = `${renameDialog.artifactTypeDir}/`;
+              const relTarget = trimmed.startsWith(typePrefix)
+                ? trimmed.slice(typePrefix.length).replace(/^\/+|\/+$/g, '')
+                : trimmed;
+              if (!relTarget || relTarget === renameDialog.currentName) return;
+              const newFullPath = `${renameDialog.artifactTypeDir}/${relTarget}`;
               try {
                 if (onRenameArtifactFolder) {
                   await onRenameArtifactFolder(renameDialog.fileId, newFullPath);

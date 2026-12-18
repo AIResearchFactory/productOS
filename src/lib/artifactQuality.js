@@ -182,7 +182,7 @@ const RULES = {
 };
 
 export function detectArtifactKind(fileNameOrPath) {
-  const v = String(fileNameOrPath || '').replace(/\\/g, '/').toLowerCase();
+  const v = String(fileNameOrPath || '').replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
   
   // 1. Check directory prefix first (very reliable for structured workspaces)
   const parts = v.split('/');
@@ -196,6 +196,10 @@ export function detectArtifactKind(fileNameOrPath) {
     if (dir === 'presentations' || dir === 'presentation') return 'presentation';
     if (dir === 'pr-faqs' || dir === 'pr_faqs' || dir === 'prfaq' || dir === 'pr-faq') return 'pr_faq';
     if (dir === 'blogs' || dir === 'blog') return 'blog';
+    if (dir === 'competitive-research' || dir === 'competitive_research') return 'competitive';
+    if (dir === 'user-stories' || dir === 'user_stories') return 'user_story';
+    if (dir === 'insights' || dir === 'insight') return 'insight';
+    if (dir === 'initiatives' || dir === 'initiative') return 'roadmap';
   }
   
   // 2. Fall back to substring match if no directory path prefix matches

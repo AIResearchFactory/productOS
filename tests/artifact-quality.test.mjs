@@ -10,6 +10,8 @@ test('detectArtifactKind resolves supported types from path', () => {
   assert.equal(detectArtifactKind('blogs/2026/launch-post.md'), 'blog');
   assert.equal(detectArtifactKind('blogs/2026/prd-retrospective.md'), 'blog');
   assert.equal(detectArtifactKind('prds/2026/q3/blog-feature.md'), 'prd');
+  assert.equal(detectArtifactKind('competitive-research/2026/prd-comparison.md'), 'competitive');
+  assert.equal(detectArtifactKind('/prds/q3/spec.md'), 'prd');
   assert.equal(detectArtifactKind('notes/random.md'), null);
 });
 
