@@ -72,6 +72,14 @@ class FileWatcherService {
           if (!isReady) return;
           this.handleFileEvent('unlink', projectId, filePath);
         })
+        .on('addDir', (dirPath) => {
+          if (!isReady) return;
+          this.handleDirEvent('addDir', projectId, dirPath);
+        })
+        .on('unlinkDir', (dirPath) => {
+          if (!isReady) return;
+          this.handleDirEvent('unlinkDir', projectId, dirPath);
+        })
         .on('error', (error) => console.error(`[Watcher] Error for project ${projectId}:`, error));
 
       this.watchers.set(projectId, watcher);
@@ -200,6 +208,34 @@ class FileWatcherService {
       }
     } catch (err) {
       console.error(`[Watcher] Error handling file event:`, err);
+    }
+  }
+
+  async handleDirEvent(event, projectId, dirPath) {
+    if (!dirPath) return;
+    try {
+      const project = await getProjectById(projectId);
+      if (!project || !project.path) return;
+
+      const canonicalProjectPath = await fs.realpath(project.path).catch(() => path.resolve(project.path));
+      const canonicalDirPath = await fs.realpath(dirPath).catch(() => path.resolve(dirPath));
+      const relativePath = path.relative(canonicalProjectPath, canonicalDirPath).replace(/\\/g, '/');
+      if (!relativePath || relativePath === '..' || relativePath.startsWith('../') || path.isAbsolute(relativePath)) {
+        return;
+      }
+
+      const folder = relativePath.split('/')[0];
+      if (relativePath.includes('/') && ArtifactService.isArtifactFolder(folder)) {
+        console.log(`[Watcher] Artifact directory (${event}) detected: ${relativePath}`);
+        if (this.orchestrator) {
+          this.orchestrator.emit('artifacts-changed', { projectId });
+        }
+        this.enqueueReconcile(projectId);
+      } else if (this.orchestrator) {
+        this.orchestrator.emit('file-changed', { projectId, fileName: `${relativePath}/`, baseName: path.basename(canonicalDirPath), event });
+      }
+    } catch (err) {
+      console.error(`[Watcher] Error handling dir event:`, err);
     }
   }
 

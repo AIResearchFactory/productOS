@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { getProjectById } from '../projects.mjs';
 import { safeJoin, getGlobalSettingsPath, getSidecarPath } from '../paths.mjs';
 import { ChatService } from '../chat.mjs';
+import { TYPE_DIRS } from '../artifacts.mjs';
 import { parseChatFileTimestamp, removeResearchLogEntryByChatFile } from '../research-log.mjs';
 
 async function readGlobalSettings() {
@@ -476,7 +477,7 @@ async function scanChatHistory(projectId, projectPath) {
 
         // Create a synthetic learning event from the chat
         if (fileRefs.length > 0) {
-          const artifactDirs = ['roadmaps', 'prds', 'initiatives', 'user-stories', 'one-pagers', 'pr-faqs', 'competitive-research', 'presentations', 'insights', 'product-visions'];
+          const artifactDirs = Object.values(TYPE_DIRS);
           let artifactChangeCount = 0;
           let fileChangeCount = 0;
           for (const ref of fileRefs) {
@@ -530,8 +531,9 @@ function extractFileReferences(content) {
     refs.add(match[1]);
   }
 
-  // Match file paths like roadmaps/foo.md, prds/bar.md
-  const pathPattern = /(?:roadmaps|prds|initiatives|user-stories|one-pagers|pr-faqs|competitive-research|presentations|insights|product-visions)\/[a-zA-Z0-9_\-]+\.md/g;
+  // Match file paths like roadmaps/foo.md, prds/q3/bar.md
+  const dirGroup = Object.values(TYPE_DIRS).join('|');
+  const pathPattern = new RegExp(`(?:${dirGroup})\\/(?:[a-zA-Z0-9_\\-.]+\\/)*[a-zA-Z0-9_\\-.]+\\.md`, 'g');
   while ((match = pathPattern.exec(content)) !== null) {
     refs.add(match[0]);
   }

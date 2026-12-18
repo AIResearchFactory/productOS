@@ -158,6 +158,26 @@ const RULES = {
       reason: 'The Internal FAQ anticipates the tough questions from colleagues and leadership about feasibility, business model, and risks.',
       suggestion: 'Include 5-10 tough questions from internal stakeholders. Cover technical feasibility, resource requirements, and competitive risks.'
     }
+  ],
+  blog: [
+    {
+      key: 'introduction',
+      headings: ['## Introduction', '## Hook', '## Overview', '## TL;DR'],
+      reason: 'A strong introduction hooks the reader immediately and frames why the topic matters now.',
+      suggestion: 'Start with a clear hook, context, and what the reader will take away from the post.'
+    },
+    {
+      key: 'insights',
+      headings: ['## Key Insights', '## Key Takeaways', '## Practical Takeaways', '## Main Points', '## Body'],
+      reason: 'Structured insights or takeaways make the article scannable and memorable for busy readers.',
+      suggestion: 'Break down the core argument into clear, scannable sections with concrete examples.'
+    },
+    {
+      key: 'cta',
+      headings: ['## Conclusion', '## Conclusion & Call to Action', '## Call to Action', '## Next Steps'],
+      reason: 'A clear conclusion and call to action converts reader engagement into the next step.',
+      suggestion: 'Summarize the core message and tell readers what to try, read, or do next.'
+    }
   ]
 };
 
@@ -175,6 +195,7 @@ export function detectArtifactKind(fileNameOrPath) {
     if (dir === 'positioning') return 'positioning';
     if (dir === 'presentations' || dir === 'presentation') return 'presentation';
     if (dir === 'pr-faqs' || dir === 'pr_faqs' || dir === 'prfaq' || dir === 'pr-faq') return 'pr_faq';
+    if (dir === 'blogs' || dir === 'blog') return 'blog';
   }
   
   // 2. Fall back to substring match if no directory path prefix matches
@@ -185,6 +206,7 @@ export function detectArtifactKind(fileNameOrPath) {
   if (v.includes('positioning')) return 'positioning';
   if (v.includes('presentation')) return 'presentation';
   if (v.includes('pr-faq') || v.includes('pr_faq') || v.includes('prfaq')) return 'pr_faq';
+  if (/(?:^|[-_\s/])blogs?(?:[-_\s./]|$)/i.test(v)) return 'blog';
   if (/(?:^|[-_\s/])user[-_]stor/i.test(v)) return 'user_story';
   if (/(?:^|[-_\s/])competitive(?:[-_\s./]|$)/i.test(v)) return 'competitive';
   if (/(?:^|[-_\s/])insight(?:[-_\s./]|$)/i.test(v) || /(?:^|[-_\s/])feedback(?:[-_\s./]|$)/i.test(v)) return 'insight';
