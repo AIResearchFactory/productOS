@@ -969,15 +969,23 @@ async function ensureArtifactSidecars(projectId, projectPath, manifest) {
         } catch {}
 
         if (!sidecarExists) {
+            if (!(await pathExists(await safeJoin(projectPath, artifact.path)))) {
+                continue;
+            }
             console.log(`[Artifacts] Creating missing sidecar JSON for artifact: ${artifact.id}`);
             try {
                 const enriched = await enrichImmediate(projectId, artifact.path);
                 mergeSafeSidecarFields(artifact, enriched, true);
+                if (enriched?.artifactType !== artifact.artifactType) {
+                    await writeArtifactSidecar(projectId, artifact);
+                }
                 queueEnrichment(projectId, artifact.path);
                 changed = true;
             } catch (err) {
-                await writeArtifactSidecar(projectId, artifact);
-                changed = true;
+                if (await pathExists(await safeJoin(projectPath, artifact.path))) {
+                    await writeArtifactSidecar(projectId, artifact).catch(() => {});
+                    changed = true;
+                }
             }
         } else if (!sidecarData.silentLearner) {
             console.log(`[Artifacts] Sidecar missing silentLearner block, queuing enrichment: ${artifact.id}`);
