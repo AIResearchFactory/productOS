@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Folder, FolderOpen, FolderPlus, Repeat, Cpu, Settings, Plus, ChevronRight, Zap, FileText, FileCode, MessageSquare, X, Compass, Eye, LayoutTemplate, Rocket, Swords, Users, MonitorPlay, ClipboardList, Lightbulb, LogOut, Download, Layers, Home, Loader2 } from 'lucide-react';
+import { Folder, FolderOpen, FolderPlus, Repeat, Cpu, Settings, Plus, ChevronRight, Zap, FileText, FileCode, MessageSquare, X, Compass, Eye, LayoutTemplate, Rocket, Swords, Users, MonitorPlay, ClipboardList, Lightbulb, Newspaper, LogOut, Download, Layers, Home, Loader2 } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,6 +28,7 @@ import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
 
 import { appApi } from '@/api/app';
 import type { Project, Skill, Workflow, Artifact, ArtifactType } from '@/api/app';
+import { getArtifactDirectory, getArtifactFilePath, isArtifactFilePath, stripArtifactTypePrefix } from '@/lib/artifacts';
 
 interface Document {
   id: string;
@@ -99,6 +100,90 @@ function buildFileTree(documents: Document[]): FileTreeNode[] {
   return sortMap(root);
 }
 
+interface ArtifactTreeNode {
+  name: string;
+  path: string; // full project-relative path (e.g. "prds/q3" or "prds/q3/spec.md")
+  relativePath: string; // relative to type root (e.g. "q3" or "q3/spec.md")
+  isFolder: boolean;
+  artifact?: Artifact;
+  fileName?: string;
+  children: Map<string, ArtifactTreeNode>;
+}
+
+function buildArtifactTree(typeDir: string, items: Artifact[], explicitFolders: string[]): ArtifactTreeNode[] {
+  const root: Map<string, ArtifactTreeNode> = new Map();
+
+  const ensureFolder = (subRel: string) => {
+    const parts = subRel.split('/').filter(Boolean);
+    let currentMap = root;
+    let curRel = '';
+    for (const part of parts) {
+      curRel = curRel ? `${curRel}/${part}` : part;
+      const fullPath = `${typeDir}/${curRel}`;
+      let node = currentMap.get(part);
+      if (!node) {
+        node = {
+          name: part,
+          path: fullPath,
+          relativePath: curRel,
+          isFolder: true,
+          children: new Map(),
+        };
+        currentMap.set(part, node);
+      } else {
+        node.isFolder = true;
+      }
+      currentMap = node.children;
+    }
+    return currentMap;
+  };
+
+  for (const folderPath of explicitFolders) {
+    if (!folderPath.startsWith(`${typeDir}/`)) continue;
+    const subRel = folderPath.slice(typeDir.length + 1);
+    if (subRel) {
+      ensureFolder(subRel);
+    }
+  }
+
+  for (const artifact of items) {
+    const fileName = getArtifactFilePath(artifact);
+    const subRel = fileName.startsWith(`${typeDir}/`)
+      ? fileName.slice(typeDir.length + 1)
+      : fileName.split('/').pop() || fileName;
+    const parts = subRel.split('/').filter(Boolean);
+    if (parts.length === 0) continue;
+
+    let targetMap = root;
+    if (parts.length > 1) {
+      targetMap = ensureFolder(parts.slice(0, -1).join('/'));
+    }
+
+    const leafKey = `file:${artifact.id}`;
+    targetMap.set(leafKey, {
+      name: parts[parts.length - 1],
+      path: fileName,
+      relativePath: subRel,
+      isFolder: false,
+      artifact,
+      fileName,
+      children: new Map(),
+    });
+  }
+
+  const sortMap = (map: Map<string, ArtifactTreeNode>): ArtifactTreeNode[] => {
+    const arr = Array.from(map.values());
+    arr.sort((a, b) => {
+      if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
+      if (a.isFolder && b.isFolder) return a.name.localeCompare(b.name);
+      return (a.artifact?.title || a.name).localeCompare(b.artifact?.title || b.name);
+    });
+    return arr;
+  };
+
+  return sortMap(root);
+}
+
 const ARTIFACT_TYPE_CONFIG: Record<string, { icon: any; label: string; color: string }> = {
   roadmap: { icon: Compass, label: 'Roadmap', color: 'text-primary bg-primary/10 border-primary/10' },
   product_vision: { icon: Eye, label: 'Product Vision', color: 'text-primary bg-primary/10 border-primary/10' },
@@ -110,6 +195,7 @@ const ARTIFACT_TYPE_CONFIG: Record<string, { icon: any; label: string; color: st
   insight: { icon: Lightbulb, label: 'Insight', color: 'text-primary bg-primary/10 border-primary/10' },
   presentation: { icon: MonitorPlay, label: 'Presentation', color: 'text-primary bg-primary/10 border-primary/10' },
   pr_faq: { icon: ClipboardList, label: 'PR-FAQ', color: 'text-primary bg-primary/10 border-primary/10' },
+  blog: { icon: Newspaper, label: 'Blog', color: 'text-primary bg-primary/10 border-primary/10' },
 };
 
 interface SidebarProps {
@@ -144,11 +230,15 @@ interface SidebarProps {
   onRenameFile?: (projectId: string, fileId: string, newName: string) => void;
   onImportSkill?: () => void;
   artifacts?: Artifact[];
+  artifactFolders?: string[];
   activeArtifactId?: string;
   onArtifactSelect?: (artifact: Artifact) => void;
   onArtifactCategorySelect?: (type: ArtifactType) => void;
-  onCreateArtifact?: (type: ArtifactType) => void;
+  onCreateArtifact?: (type: ArtifactType, subfolder?: string) => void;
   onImportArtifact?: (type: ArtifactType) => void;
+  onMoveArtifact?: (artifact: Artifact, targetSubfolder: string) => Promise<void> | void;
+  onRenameArtifactFolder?: (oldPath: string, newPath: string) => Promise<void> | void;
+  onDeleteArtifactFolder?: (folderPath: string) => Promise<void> | void;
   onOpenSettings?: () => void;
   onOpenModelsCost?: () => void;
   onOpenSettingsUsage?: () => void;
@@ -212,6 +302,10 @@ export default function Sidebar(props: SidebarProps) {
     onDeleteWorkflow,
     onDeleteProject,
     artifacts = [],
+    artifactFolders = [],
+    onMoveArtifact,
+    onRenameArtifactFolder,
+    onDeleteArtifactFolder,
     onImportDocument,
     onConvertFileToArtifact,
     isLoadingFiles = false,
@@ -308,13 +402,84 @@ export default function Sidebar(props: SidebarProps) {
     });
   };
 
+  const [expandedArtifactFolders, setExpandedArtifactFolders] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem(`productos:artifact-folders:${activeProject?.id}`);
+      return saved ? new Set(JSON.parse(saved)) : new Set<string>();
+    } catch {
+      return new Set<string>();
+    }
+  });
+
+  useEffect(() => {
+    if (!activeProject?.id) return;
+    try {
+      const saved = localStorage.getItem(`productos:artifact-folders:${activeProject.id}`);
+      if (saved) {
+        setExpandedArtifactFolders(new Set(JSON.parse(saved)));
+      } else if (artifactFolders.length > 0) {
+        const defaultExpanded = new Set<string>();
+        for (const folderPath of artifactFolders) {
+          const parts = folderPath.split('/').filter(Boolean);
+          let cur = parts[0] || '';
+          for (let i = 1; i < parts.length; i++) {
+            cur = `${cur}/${parts[i]}`;
+            defaultExpanded.add(cur);
+          }
+        }
+        setExpandedArtifactFolders(defaultExpanded);
+      } else {
+        setExpandedArtifactFolders(new Set<string>());
+      }
+    } catch {
+      setExpandedArtifactFolders(new Set<string>());
+    }
+  }, [activeProject?.id, artifactFolders.length]);
+
+  const expandArtifactFolderAncestors = (folderFullPath: string) => {
+    if (!activeProject?.id || !folderFullPath) return;
+    const parts = folderFullPath.split('/').filter(Boolean);
+    if (parts.length < 2) return;
+    setExpandedArtifactFolders(prev => {
+      const next = new Set(prev);
+      let cur = parts[0];
+      for (let i = 1; i < parts.length; i++) {
+        cur = `${cur}/${parts[i]}`;
+        next.add(cur);
+      }
+      try {
+        localStorage.setItem(`productos:artifact-folders:${activeProject.id}`, JSON.stringify(Array.from(next)));
+      } catch {}
+      return next;
+    });
+  };
+
+  const toggleArtifactFolder = (folderPath: string) => {
+    setExpandedArtifactFolders(prev => {
+      const next = new Set(prev);
+      if (next.has(folderPath)) {
+        next.delete(folderPath);
+      } else {
+        next.add(folderPath);
+      }
+      try {
+        localStorage.setItem(`productos:artifact-folders:${activeProject?.id}`, JSON.stringify(Array.from(next)));
+      } catch {}
+      return next;
+    });
+  };
+
   // Scroll active document into view and auto-expand its parent folders
   useEffect(() => {
     if (!activeDocument?.name) return;
 
-    // Check if file is in a subfolder and expand parent folders
-    const parts = activeDocument.name.split('/');
-    if (parts.length > 1) {
+    const docPath = activeDocument.name;
+    const parts = docPath.split('/');
+    if (isArtifactFilePath(docPath)) {
+      if (parts.length > 2) {
+        expandArtifactFolderAncestors(parts.slice(0, -1).join('/'));
+      }
+    } else if (parts.length > 1) {
       setExpandedFolders(prev => {
         const next = new Set(prev);
         let currentPath = '';
@@ -345,21 +510,29 @@ export default function Sidebar(props: SidebarProps) {
       const customEvent = e as CustomEvent<{ fileId?: string; fileName?: string }>;
       const fileId = customEvent.detail?.fileId;
       const fileName = customEvent.detail?.fileName || fileId;
-      setIsFilesExpanded(true);
-      if (fileName && fileName.includes('/')) {
-        const parts = fileName.split('/');
-        setExpandedFolders(prev => {
-          const next = new Set(prev);
-          let currentPath = '';
-          for (let i = 0; i < parts.length - 1; i++) {
-            currentPath = currentPath ? `${currentPath}/${parts[i]}` : parts[i];
-            next.add(currentPath);
-          }
-          try {
-            localStorage.setItem(`productos:folders:${activeProject?.id}`, JSON.stringify(Array.from(next)));
-          } catch {}
-          return next;
-        });
+      if (fileName && isArtifactFilePath(fileName)) {
+        setIsArtifactsExpanded(true);
+        const parts = fileName.split('/').filter(Boolean);
+        if (parts.length > 2) {
+          expandArtifactFolderAncestors(parts.slice(0, -1).join('/'));
+        }
+      } else {
+        setIsFilesExpanded(true);
+        if (fileName && fileName.includes('/')) {
+          const parts = fileName.split('/');
+          setExpandedFolders(prev => {
+            const next = new Set(prev);
+            let currentPath = '';
+            for (let i = 0; i < parts.length - 1; i++) {
+              currentPath = currentPath ? `${currentPath}/${parts[i]}` : parts[i];
+              next.add(currentPath);
+            }
+            try {
+              localStorage.setItem(`productos:folders:${activeProject?.id}`, JSON.stringify(Array.from(next)));
+            } catch {}
+            return next;
+          });
+        }
       }
       if (fileId) {
         setTimeout(() => {
@@ -381,23 +554,33 @@ export default function Sidebar(props: SidebarProps) {
     const handleOpenMove = (e: Event) => {
       if (!activeProject?.id) return;
       const customEvent = e as CustomEvent<{ fileId: string; fileName: string }>;
-      if (customEvent.detail?.fileId) {
+      const targetId = customEvent.detail?.fileId;
+      if (targetId) {
+        const matchedArtifact = artifacts.find(
+          (a) => getArtifactFilePath(a) === targetId || a.id === targetId
+        );
+        if (matchedArtifact) {
+          setArtifactMoveDialog({ open: true, artifact: matchedArtifact });
+          return;
+        }
         setMoveDialog({
           open: true,
           projectId: activeProject.id,
-          fileId: customEvent.detail.fileId,
-          currentName: customEvent.detail.fileName || customEvent.detail.fileId,
+          fileId: targetId,
+          currentName: customEvent.detail.fileName || targetId,
         });
       }
     };
     window.addEventListener('productos:open-move-file-dialog', handleOpenMove);
     return () => window.removeEventListener('productos:open-move-file-dialog', handleOpenMove);
-  }, [activeProject?.id]);
+  }, [activeProject?.id, artifacts]);
 
-  const [renameDialog, setRenameDialog] = useState<{ open: boolean; projectId: string; fileId: string; currentName: string; isFolder?: boolean; artifact?: Artifact } | null>(null);
+  const [renameDialog, setRenameDialog] = useState<{ open: boolean; projectId: string; fileId: string; currentName: string; isFolder?: boolean; isArtifactFolder?: boolean; artifactTypeDir?: string; artifact?: Artifact } | null>(null);
   const [moveDialog, setMoveDialog] = useState<{ open: boolean; projectId: string; fileId: string; currentName: string } | null>(null);
+  const [artifactMoveDialog, setArtifactMoveDialog] = useState<{ open: boolean; artifact: Artifact } | null>(null);
   const [folderDialog, setFolderDialog] = useState<{ open: boolean; parentFolder?: string } | null>(null);
-  const [deleteDialog, setDeleteDialog] = useState<{ open: boolean; type: 'project' | 'file' | 'folder' | 'artifact' | 'skill' | 'shutdown'; projectId?: string; fileId?: string; folderPath?: string; itemName: string; artifact?: Artifact; skill?: Skill; requireTypeConfirm?: string; scopeSummary?: string[]; } | null>(null);
+  const [artifactFolderDialog, setArtifactFolderDialog] = useState<{ open: boolean; type: ArtifactType; parentFolder: string; label: string } | null>(null);
+  const [deleteDialog, setDeleteDialog] = useState<{ open: boolean; type: 'project' | 'file' | 'folder' | 'artifact-folder' | 'artifact' | 'skill' | 'shutdown'; projectId?: string; fileId?: string; folderPath?: string; itemName: string; artifact?: Artifact; skill?: Skill; requireTypeConfirm?: string; scopeSummary?: string[]; } | null>(null);
 
   const allProjectFolders = (() => {
     const folders = new Set<string>();
@@ -678,6 +861,245 @@ export default function Sidebar(props: SidebarProps) {
     acc[artifact.artifactType].push(artifact);
     return acc;
   }, {} as Record<string, Artifact[]>) : {};
+
+  const activeArtifactTypes = Array.from(
+    new Set([
+      ...Object.keys(groupedArtifacts),
+      ...Object.keys(ARTIFACT_TYPE_CONFIG).filter((type) => {
+        const dir = getArtifactDirectory(type);
+        return artifactFolders.some((f) => f.startsWith(`${dir}/`));
+      }),
+    ])
+  );
+
+  const renderArtifactTree = (nodes: ArtifactTreeNode[], type: ArtifactType, typeDir: string) => {
+    if (!activeProject) return null;
+    const config = ARTIFACT_TYPE_CONFIG[type] || { label: type, icon: FileText };
+    return nodes.map((node) => {
+      if (node.isFolder) {
+        const isExpanded = expandedArtifactFolders.has(node.path);
+        const childNodes = Array.from(node.children.values()).sort((a, b) => {
+          if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
+          if (a.isFolder && b.isFolder) return a.name.localeCompare(b.name);
+          return (a.artifact?.title || a.name).localeCompare(b.artifact?.title || b.name);
+        });
+
+        return (
+          <div key={`artifact-folder-${node.path}`} className="space-y-0.5">
+            <ContextMenu>
+              <ContextMenuTrigger asChild>
+                <div
+                  data-testid={`artifact-folder-item-${node.path}`}
+                  data-folder-path={node.path}
+                  className="group flex items-center justify-between rounded px-2 py-1 text-2xs text-muted-foreground hover:bg-muted hover:text-foreground transition-colors select-none"
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleArtifactFolder(node.path)}
+                    title={node.path}
+                    className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
+                  >
+                    <ChevronRight className={`w-3 h-3 shrink-0 transition-transform duration-150 ${isExpanded ? 'rotate-90 text-primary' : 'text-muted-foreground'}`} />
+                    {isExpanded ? (
+                      <FolderOpen className="w-3.5 h-3.5 shrink-0 text-amber-500/80" />
+                    ) : (
+                      <Folder className="w-3.5 h-3.5 shrink-0 text-amber-500/80" />
+                    )}
+                    <span className="truncate font-semibold">{node.name}</span>
+                  </button>
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setArtifactFolderDialog({
+                          open: true,
+                          type,
+                          parentFolder: node.path,
+                          label: config.label,
+                        });
+                      }}
+                      className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground"
+                      title={`New Subfolder in ${node.name}`}
+                      aria-label={`New Subfolder in ${node.name}`}
+                    >
+                      <FolderPlus className="w-2.5 h-2.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onCreateArtifact && onCreateArtifact(type, node.relativePath);
+                      }}
+                      className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground"
+                      title={`New ${config.label} in ${node.name}`}
+                      aria-label={`New ${config.label} in ${node.name}`}
+                    >
+                      <Plus className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                </div>
+              </ContextMenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem
+                  onClick={() => onCreateArtifact && onCreateArtifact(type, node.relativePath)}
+                >
+                  New {config.label} in Folder
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => setArtifactFolderDialog({
+                    open: true,
+                    type,
+                    parentFolder: node.path,
+                    label: config.label,
+                  })}
+                >
+                  New Subfolder
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  onClick={() => setRenameDialog({
+                    open: true,
+                    projectId: activeProject.id,
+                    fileId: node.path,
+                    currentName: node.relativePath,
+                    isFolder: true,
+                    isArtifactFolder: true,
+                    artifactTypeDir: typeDir,
+                  })}
+                >
+                  Rename Folder
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => setDeleteDialog({
+                    open: true,
+                    type: 'artifact-folder',
+                    projectId: activeProject.id,
+                    folderPath: node.path,
+                    itemName: node.name,
+                  })}
+                  className="text-red-500 focus:text-red-500"
+                >
+                  Delete Folder
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+            {isExpanded && (
+              <div className="pl-3 border-l border-border/30 ml-2 space-y-0.5">
+                {childNodes.length > 0 ? (
+                  renderArtifactTree(childNodes, type, typeDir)
+                ) : (
+                  <div className="px-2 py-1 text-[10px] italic text-muted-foreground/45">Empty folder</div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      const artifact = node.artifact;
+      if (!artifact) return null;
+      const fileName = node.fileName || getArtifactFilePath(artifact);
+      const artifactDoc = {
+        id: fileName,
+        name: fileName,
+        type: 'document',
+        content: artifact.content,
+      };
+      const isActive = activeDocument?.id === artifactDoc.id;
+
+      return (
+        <ContextMenu key={artifact.id}>
+          <ContextMenuTrigger asChild>
+            <button
+              type="button"
+              data-doc-id={fileName}
+              data-testid={`artifact-item-${artifact.id}`}
+              title={artifact.title}
+              className={`w-full flex items-center gap-2 rounded px-2 py-1 text-left text-2xs transition-colors ${
+                isActive
+                  ? 'bg-primary/10 text-primary font-bold shadow-sm ring-1 ring-primary/30'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+              onClick={() => {
+                if (isChatFocused) {
+                  window.dispatchEvent(new CustomEvent('productos:chat-peek-file', {
+                    detail: { fileName }
+                  }));
+                } else {
+                  if (onArtifactSelect) onArtifactSelect(artifact);
+                  onTabChange('artifacts');
+                }
+              }}
+            >
+              <span className="truncate">{artifact.title}</span>
+            </button>
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('productos:chat-peek-file', {
+                  detail: { fileName }
+                }));
+              }}
+            >
+              Peek Artifact
+            </ContextMenuItem>
+            <ContextMenuItem
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('productos:chat-reference-file', {
+                  detail: { fileName }
+                }));
+              }}
+            >
+              Reference in Chat
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              onClick={() => setArtifactMoveDialog({ open: true, artifact })}
+            >
+              Move to Folder...
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => {
+              setRenameDialog({
+                open: true,
+                projectId: activeProject.id,
+                fileId: artifact.id,
+                currentName: artifact.title,
+                artifact
+              });
+            }}>
+              Rename
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => {
+              if (onExportDocument) {
+                const baseName = artifactDoc.name.replace(/\.[^/.]+$/, '');
+                onExportDocument(activeProject.id, { ...artifactDoc, name: baseName + '.pdf' });
+              }
+            }}>
+              Export as PDF
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => {
+              if (onExportDocument) {
+                const baseName = artifactDoc.name.replace(/\.[^/.]+$/, '');
+                onExportDocument(activeProject.id, { ...artifactDoc, name: baseName + '.docx' });
+              }
+            }}>
+              Export as DOCX
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              onClick={() => setDeleteDialog({ open: true, type: 'artifact', itemName: artifact.title, artifact })}
+              className="text-red-500 focus:text-red-500"
+            >
+              Delete Artifact
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      );
+    });
+  };
 
   return (
     <div data-testid="sidebar-navigation" className="shrink-0 flex h-full border-r border-border relative z-20 bg-secondary">
@@ -1059,7 +1481,42 @@ export default function Sidebar(props: SidebarProps) {
                             </div>
                             <ChevronRight className={`w-3 h-3 transition-transform duration-200 ${isArtifactsExpanded ? 'rotate-90 text-primary' : 'text-muted-foreground'}`} />
                           </button>
-                          <div className="flex items-center pr-2">
+                          <div className="flex items-center pr-2 gap-1">
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  type="button"
+                                  data-testid="new-artifact-folder-button"
+                                  className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                                  title="New Artifact Folder"
+                                  aria-label="New Artifact Folder"
+                                >
+                                  <FolderPlus className="w-3 h-3" />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-48 max-h-[300px] overflow-y-auto z-50">
+                                <DropdownMenuLabel className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                                  New Folder In
+                                </DropdownMenuLabel>
+                                <DropdownMenuSeparator />
+                                {Object.entries(ARTIFACT_TYPE_CONFIG).map(([type, config]) => (
+                                  <DropdownMenuItem
+                                    key={type}
+                                    data-testid={`new-artifact-folder-type-${type}`}
+                                    onClick={() => setArtifactFolderDialog({
+                                      open: true,
+                                      type: type as ArtifactType,
+                                      parentFolder: getArtifactDirectory(type),
+                                      label: config.label,
+                                    })}
+                                    className="flex items-center gap-2 cursor-pointer text-xs"
+                                  >
+                                    <config.icon className="w-3.5 h-3.5 text-primary" />
+                                    <span>{config.label}</span>
+                                  </DropdownMenuItem>
+                                ))}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
                                 <button 
@@ -1067,6 +1524,7 @@ export default function Sidebar(props: SidebarProps) {
                                   data-testid="artifact-create-button"
                                   className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
                                   title="New Output"
+                                  aria-label="New Output"
                                 >
                                   <Plus className="w-3 h-3" />
                                 </button>
@@ -1079,6 +1537,7 @@ export default function Sidebar(props: SidebarProps) {
                                 {Object.entries(ARTIFACT_TYPE_CONFIG).map(([type, config]) => (
                                   <DropdownMenuItem
                                     key={type}
+                                    data-testid={`artifact-create-type-${type}`}
                                     onClick={() => onCreateArtifact && onCreateArtifact(type as ArtifactType)}
                                     className="flex items-center gap-2 cursor-pointer text-xs"
                                   >
@@ -1092,129 +1551,69 @@ export default function Sidebar(props: SidebarProps) {
                         </div>
                         {isArtifactsExpanded && (
                           <div data-testid="panel-artifacts" className="pl-2 mt-1 border-l border-border/40 space-y-1.5 animate-fade-in">
-                            {Object.entries(groupedArtifacts).map(([type, items]) => {
+                            {activeArtifactTypes.map((type) => {
+                              const items = groupedArtifacts[type] || [];
                               const config = ARTIFACT_TYPE_CONFIG[type] || { label: type, icon: FileText };
                               const TypeIcon = config.icon;
+                              const typeDir = getArtifactDirectory(type);
+                              const treeNodes = buildArtifactTree(typeDir, items, artifactFolders);
                               return (
                                 <div key={type} className="space-y-1">
-                                  <div className="flex items-center gap-1.5 px-2 py-0.5 text-[9px] text-muted-foreground/60 font-semibold tracking-wider uppercase">
-                                    <TypeIcon className="w-3 h-3" />
-                                    <span>{config.label}</span>
-                                  </div>
-                                  <div className="pl-3.5 space-y-0.5">
-                                    {items.map(artifact => {
-                                      const getArtifactDirectory = (t: string): string => {
-                                        switch (t) {
-                                          case 'roadmap': return 'roadmaps';
-                                          case 'product_vision': return 'product-visions';
-                                          case 'one_pager': return 'one-pagers';
-                                          case 'prd': return 'prds';
-                                          case 'initiative': return 'initiatives';
-                                          case 'competitive_research': return 'competitive-research';
-                                          case 'user_story': return 'user-stories';
-                                          case 'insight': return 'insights';
-                                          case 'presentation': return 'presentations';
-                                          case 'pr_faq': return 'pr-faqs';
-                                          default: return 'artifacts';
-                                        }
-                                      };
-                                      const fileName = artifact.id.includes('/') && artifact.id.endsWith('.md')
-                                        ? artifact.id
-                                        : `${getArtifactDirectory(artifact.artifactType)}/${artifact.id}.md`;
-                                      const artifactDoc = {
-                                        id: fileName,
-                                        name: fileName,
-                                        type: 'document',
-                                        content: artifact.content,
-                                      };
-                                      const isActive = activeDocument?.id === artifactDoc.id;
-
-                                      return (
-                                        <ContextMenu key={artifact.id}>
-                                          <ContextMenuTrigger asChild>
-                                            <button
-                                              className={`w-full flex items-center gap-2 rounded px-2 py-1 text-left text-2xs transition-colors ${
-                                                isActive
-                                                  ? 'bg-primary/10 text-primary font-bold shadow-sm'
-                                                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                                              }`}
-                                              onClick={() => {
-                                                if (isChatFocused) {
-                                                  window.dispatchEvent(new CustomEvent('productos:chat-peek-file', {
-                                                    detail: { fileName }
-                                                  }));
-                                                } else {
-                                                  if (onArtifactSelect) onArtifactSelect(artifact);
-                                                  onTabChange('artifacts');
-                                                }
-                                              }}
-                                            >
-                                              <span className="truncate">{artifact.title}</span>
-                                            </button>
-                                          </ContextMenuTrigger>
-                                          <ContextMenuContent>
-                                            <ContextMenuItem
-                                              onClick={() => {
-                                                window.dispatchEvent(new CustomEvent('productos:chat-peek-file', {
-                                                  detail: { fileName }
-                                                }));
-                                              }}
-                                            >
-                                              Peek Artifact
-                                            </ContextMenuItem>
-                                            <ContextMenuItem
-                                              onClick={() => {
-                                                window.dispatchEvent(new CustomEvent('productos:chat-reference-file', {
-                                                  detail: { fileName }
-                                                }));
-                                              }}
-                                            >
-                                              Reference in Chat
-                                            </ContextMenuItem>
-                                            <ContextMenuSeparator />
-                                            <ContextMenuItem onClick={() => {
-                                              setRenameDialog({
-                                                open: true,
-                                                projectId: activeProject.id,
-                                                fileId: artifact.id,
-                                                currentName: artifact.title,
-                                                artifact
-                                              });
-                                            }}>
-                                              Rename
-                                            </ContextMenuItem>
-                                            <ContextMenuItem onClick={() => {
-                                              if (onExportDocument) {
-                                                const baseName = artifactDoc.name.replace(/\.[^/.]+$/, '');
-                                                onExportDocument(activeProject.id, { ...artifactDoc, name: baseName + '.pdf' });
-                                              }
-                                            }}>
-                                              Export as PDF
-                                            </ContextMenuItem>
-                                            <ContextMenuItem onClick={() => {
-                                              if (onExportDocument) {
-                                                const baseName = artifactDoc.name.replace(/\.[^/.]+$/, '');
-                                                onExportDocument(activeProject.id, { ...artifactDoc, name: baseName + '.docx' });
-                                              }
-                                            }}>
-                                              Export as DOCX
-                                            </ContextMenuItem>
-                                            <ContextMenuSeparator />
-                                            <ContextMenuItem
-                                              onClick={() => setDeleteDialog({ open: true, type: 'artifact', itemName: artifact.title, artifact })}
-                                              className="text-red-500 focus:text-red-500"
-                                            >
-                                              Delete Artifact
-                                            </ContextMenuItem>
-                                          </ContextMenuContent>
-                                        </ContextMenu>
-                                      );
-                                    })}
+                                  <ContextMenu>
+                                    <ContextMenuTrigger asChild>
+                                      <div className="group flex items-center justify-between px-2 py-0.5 text-[9px] text-muted-foreground/60 font-semibold tracking-wider uppercase rounded hover:bg-muted/40">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <TypeIcon className="w-3 h-3 shrink-0" />
+                                          <span className="truncate">{config.label}</span>
+                                        </div>
+                                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                          <button
+                                            type="button"
+                                            onClick={() => setArtifactFolderDialog({
+                                              open: true,
+                                              type: type as ArtifactType,
+                                              parentFolder: typeDir,
+                                              label: config.label,
+                                            })}
+                                            className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground"
+                                            title={`New ${config.label} Folder`}
+                                            aria-label={`New ${config.label} Folder`}
+                                          >
+                                            <FolderPlus className="w-2.5 h-2.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => onCreateArtifact && onCreateArtifact(type as ArtifactType)}
+                                            className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground"
+                                            title={`New ${config.label}`}
+                                            aria-label={`New ${config.label}`}
+                                          >
+                                            <Plus className="w-2.5 h-2.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </ContextMenuTrigger>
+                                    <ContextMenuContent>
+                                      <ContextMenuItem onClick={() => onCreateArtifact && onCreateArtifact(type as ArtifactType)}>
+                                        New {config.label}
+                                      </ContextMenuItem>
+                                      <ContextMenuItem onClick={() => setArtifactFolderDialog({
+                                        open: true,
+                                        type: type as ArtifactType,
+                                        parentFolder: typeDir,
+                                        label: config.label,
+                                      })}>
+                                        New Folder
+                                      </ContextMenuItem>
+                                    </ContextMenuContent>
+                                  </ContextMenu>
+                                  <div className="pl-3 space-y-0.5">
+                                    {renderArtifactTree(treeNodes, type as ArtifactType, typeDir)}
                                   </div>
                                 </div>
                               );
                             })}
-                            {artifacts.length === 0 && (
+                            {activeArtifactTypes.length === 0 && (
                               isLoadingArtifacts ? (
                                 <div className="px-2 py-2 text-[10px] italic text-muted-foreground/70 flex items-center gap-1.5">
                                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -1395,6 +1794,75 @@ export default function Sidebar(props: SidebarProps) {
           }}
         />
       )}
+      {artifactMoveDialog && activeProject && (() => {
+        const art = artifactMoveDialog.artifact;
+        const typeDir = getArtifactDirectory(art.artifactType);
+        const typeConfig = ARTIFACT_TYPE_CONFIG[art.artifactType];
+        const relativeFile = stripArtifactTypePrefix(getArtifactFilePath(art), art.artifactType);
+        const typeSubfolders = artifactFolders
+          .filter((f) => f.startsWith(`${typeDir}/`))
+          .map((f) => f.slice(typeDir.length + 1));
+
+        return (
+          <MoveFileDialog
+            open={artifactMoveDialog.open}
+            onOpenChange={(open) => !open && setArtifactMoveDialog(null)}
+            fileName={relativeFile}
+            displayTitle={art.title}
+            rootLabel={`${typeConfig?.label || art.artifactType} (Root)`}
+            existingFolders={typeSubfolders}
+            onCreateFolder={async (subFolderPath) => {
+              const fullFolderPath = `${typeDir}/${subFolderPath}`;
+              await appApi.createFolder(activeProject.id, fullFolderPath);
+              expandArtifactFolderAncestors(fullFolderPath);
+              window.dispatchEvent(new CustomEvent('productos:refresh-files'));
+            }}
+            onMove={async (newRelativePath) => {
+              const targetSubfolder = newRelativePath.includes('/')
+                ? newRelativePath.split('/').slice(0, -1).join('/')
+                : '';
+              if (onMoveArtifact) {
+                await onMoveArtifact(art, targetSubfolder);
+              } else {
+                await appApi.moveArtifact(activeProject.id, art.id, targetSubfolder);
+                window.dispatchEvent(new CustomEvent('productos:refresh-files'));
+              }
+              if (targetSubfolder) {
+                expandArtifactFolderAncestors(`${typeDir}/${targetSubfolder}`);
+              }
+              setArtifactMoveDialog(null);
+            }}
+          />
+        );
+      })()}
+      {artifactFolderDialog && activeProject && (
+        <RenameDialog
+          open={artifactFolderDialog.open}
+          onOpenChange={(open) => !open && setArtifactFolderDialog(null)}
+          currentName=""
+          title={
+            artifactFolderDialog.parentFolder.includes('/')
+              ? `New Subfolder in "${artifactFolderDialog.parentFolder}"`
+              : `New ${artifactFolderDialog.label} Folder`
+          }
+          description="Enter a name for the new folder."
+          placeholder="e.g., q3-launch, mobile"
+          confirmText="Create Folder"
+          onConfirm={async (folderName) => {
+            const cleanName = folderName.trim().replace(/^\/+|\/+$/g, '');
+            if (!cleanName) return;
+            const fullPath = `${artifactFolderDialog.parentFolder}/${cleanName}`;
+            try {
+              await appApi.createFolder(activeProject.id, fullPath);
+              expandArtifactFolderAncestors(fullPath);
+              window.dispatchEvent(new CustomEvent('productos:refresh-files'));
+            } catch (err) {
+              console.error('Failed to create artifact folder:', err);
+            }
+            setArtifactFolderDialog(null);
+          }}
+        />
+      )}
       {folderDialog && activeProject && (
         <RenameDialog
           open={folderDialog.open}
@@ -1442,7 +1910,36 @@ export default function Sidebar(props: SidebarProps) {
           onConfirm={async (newName) => {
             const trimmed = newName.trim().replace(/^\/+|\/+$/g, '');
             if (!trimmed || trimmed === renameDialog.currentName) return;
-            if (renameDialog.isFolder) {
+            if (renameDialog.isFolder && renameDialog.isArtifactFolder && renameDialog.artifactTypeDir) {
+              const newFullPath = `${renameDialog.artifactTypeDir}/${trimmed}`;
+              try {
+                if (onRenameArtifactFolder) {
+                  await onRenameArtifactFolder(renameDialog.fileId, newFullPath);
+                } else {
+                  await appApi.renameFolder(renameDialog.projectId, renameDialog.fileId, newFullPath);
+                  window.dispatchEvent(new CustomEvent('productos:refresh-files'));
+                }
+                setExpandedArtifactFolders(prev => {
+                  const next = new Set<string>();
+                  const oldPrefix = renameDialog.fileId;
+                  for (const item of prev) {
+                    if (item === oldPrefix) {
+                      next.add(newFullPath);
+                    } else if (item.startsWith(`${oldPrefix}/`)) {
+                      next.add(`${newFullPath}${item.slice(oldPrefix.length)}`);
+                    } else {
+                      next.add(item);
+                    }
+                  }
+                  try {
+                    localStorage.setItem(`productos:artifact-folders:${renameDialog.projectId}`, JSON.stringify(Array.from(next)));
+                  } catch {}
+                  return next;
+                });
+              } catch (err) {
+                console.error('Failed to rename artifact folder:', err);
+              }
+            } else if (renameDialog.isFolder) {
               try {
                 await appApi.renameFolder(renameDialog.projectId, renameDialog.fileId, trimmed);
                 setExpandedFolders(prev => {
@@ -1477,7 +1974,7 @@ export default function Sidebar(props: SidebarProps) {
           title={
             deleteDialog.type === 'shutdown' ? 'Terminate ProductOS' :
             deleteDialog.type === 'project' ? 'Delete Product' :
-            deleteDialog.type === 'folder' ? 'Delete Folder' :
+            deleteDialog.type === 'folder' || deleteDialog.type === 'artifact-folder' ? 'Delete Folder' :
             deleteDialog.type === 'file' ? 'Delete File' :
             deleteDialog.type === 'artifact' ? 'Delete Artifact' :
             'Delete Skill'
@@ -1488,16 +1985,18 @@ export default function Sidebar(props: SidebarProps) {
               ? `This will delete all data associated with "${deleteDialog.itemName}". This action is irreversible.`
               : deleteDialog.type === 'folder'
                 ? `This will delete the folder "${deleteDialog.itemName}" and all files inside it. This action cannot be undone.`
-                : deleteDialog.type === 'artifact'
-                  ? `This will delete the artifact "${deleteDialog.itemName}" and its backing file. This action cannot be undone.`
-                  : deleteDialog.type === 'skill'
-                    ? `This will delete the skill "${deleteDialog.itemName}". This action cannot be undone.`
-                    : `This will delete the file "${deleteDialog.itemName}" from the current product. This action cannot be undone.`
+                : deleteDialog.type === 'artifact-folder'
+                  ? `This will delete the folder "${deleteDialog.itemName}" and all artifacts inside it. This action cannot be undone.`
+                  : deleteDialog.type === 'artifact'
+                    ? `This will delete the artifact "${deleteDialog.itemName}" and its backing file. This action cannot be undone.`
+                    : deleteDialog.type === 'skill'
+                      ? `This will delete the skill "${deleteDialog.itemName}". This action cannot be undone.`
+                      : `This will delete the file "${deleteDialog.itemName}" from the current product. This action cannot be undone.`
           }
           confirmText={
             deleteDialog.type === 'shutdown' ? 'Quit Application' :
             deleteDialog.type === 'project' ? 'Delete product' :
-            deleteDialog.type === 'folder' ? 'Delete folder' :
+            deleteDialog.type === 'folder' || deleteDialog.type === 'artifact-folder' ? 'Delete folder' :
             deleteDialog.type === 'artifact' ? 'Delete artifact' :
             deleteDialog.type === 'skill' ? 'Delete skill' :
             'Delete file'
@@ -1513,6 +2012,17 @@ export default function Sidebar(props: SidebarProps) {
               }
             } else if (deleteDialog.type === 'project' && deleteDialog.projectId && onDeleteProject) {
               onDeleteProject(deleteDialog.projectId);
+            } else if (deleteDialog.type === 'artifact-folder' && deleteDialog.projectId && deleteDialog.folderPath) {
+              try {
+                if (onDeleteArtifactFolder) {
+                  await onDeleteArtifactFolder(deleteDialog.folderPath);
+                } else {
+                  await appApi.deleteFolder(deleteDialog.projectId, deleteDialog.folderPath);
+                  window.dispatchEvent(new CustomEvent('productos:refresh-files'));
+                }
+              } catch (err) {
+                console.error('Failed to delete artifact folder:', err);
+              }
             } else if (deleteDialog.type === 'folder' && deleteDialog.projectId && deleteDialog.folderPath) {
               try {
                 await appApi.deleteFolder(deleteDialog.projectId, deleteDialog.folderPath);
