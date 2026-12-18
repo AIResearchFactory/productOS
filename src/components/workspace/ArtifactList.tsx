@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Lightbulb, Rocket, Users, Plus, ChevronRight, ClipboardList, MonitorPlay, Compass, Eye, LayoutTemplate, Swords } from 'lucide-react';
+import { Lightbulb, Rocket, Users, Plus, ChevronRight, ClipboardList, MonitorPlay, Compass, Eye, LayoutTemplate, Swords, Newspaper } from 'lucide-react';
+import { getArtifactFilePath, ALL_ARTIFACT_TYPES } from '@/lib/artifacts';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -43,11 +44,8 @@ const ARTIFACT_TYPE_CONFIG: Record<ArtifactType, { icon: any; label: string; col
     insight: { icon: Lightbulb, label: 'Insights', color: 'text-amber-500 bg-amber-500/10 border-amber-500/10' },
     presentation: { icon: MonitorPlay, label: 'Presentations', color: 'text-purple-500 bg-purple-500/10 border-purple-500/10' },
     pr_faq: { icon: ClipboardList, label: 'PR-FAQs', color: 'text-orange-500 bg-orange-500/10 border-orange-500/10' },
+    blog: { icon: Newspaper, label: 'Blogs', color: 'text-pink-500 bg-pink-500/10 border-pink-500/10' },
 };
-
-const ALL_ARTIFACT_TYPES: ArtifactType[] = [
-    'roadmap', 'product_vision', 'one_pager', 'prd', 'initiative', 'competitive_research', 'user_story', 'insight', 'presentation', 'pr_faq'
-];
 
 export default function ArtifactList({
     artifacts,
@@ -190,24 +188,7 @@ export default function ArtifactList({
                                             </div>
                                         )}
                                         {items.map((artifact) => {
-                                            const getArtifactDirectory = (t: string): string => {
-                                                switch (t) {
-                                                    case 'roadmap': return 'roadmaps';
-                                                    case 'product_vision': return 'product-visions';
-                                                    case 'one_pager': return 'one-pagers';
-                                                    case 'prd': return 'prds';
-                                                    case 'initiative': return 'initiatives';
-                                                    case 'competitive_research': return 'competitive-research';
-                                                    case 'user_story': return 'user-stories';
-                                                    case 'presentation': return 'presentations';
-                                                    case 'insight': return 'insights';
-                                                    case 'pr_faq': return 'pr-faqs';
-                                                    default: return 'artifacts';
-                                                }
-                                            };
-                                            const fileName = artifact.id.includes('/') && artifact.id.endsWith('.md')
-                                                ? artifact.id
-                                                : `${getArtifactDirectory(artifact.artifactType)}/${artifact.id}.md`;
+                                            const fileName = getArtifactFilePath(artifact);
                                             const artifactDoc = {
                                                 id: fileName,
                                                 name: fileName,

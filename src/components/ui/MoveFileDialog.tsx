@@ -25,7 +25,9 @@ interface MoveFileDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   fileName: string;
+  displayTitle?: string;
   projectName?: string;
+  rootLabel?: string;
   existingFolders: string[];
   onMove: (newFilePath: string) => void | Promise<void>;
   onCreateFolder: (folderPath: string) => Promise<void>;
@@ -35,11 +37,14 @@ export function MoveFileDialog({
   open,
   onOpenChange,
   fileName,
+  displayTitle,
   projectName = 'Product Root',
+  rootLabel,
   existingFolders,
   onMove,
   onCreateFolder,
 }: MoveFileDialogProps) {
+  const effectiveRootLabel = rootLabel || `${projectName} (Root)`;
   const { baseName, currentFolder } = useMemo(() => {
     const clean = fileName.replace(/\/+$/, '');
     const parts = clean.split('/');
@@ -127,8 +132,8 @@ export function MoveFileDialog({
               <FolderInput className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <DialogTitle className="truncate text-lg font-bold tracking-tight" title={`Move "${baseName}"`}>
-                Move &ldquo;{baseName}&rdquo;
+              <DialogTitle className="truncate text-lg font-bold tracking-tight" title={`Move "${displayTitle || baseName}"`}>
+                Move &ldquo;{displayTitle || baseName}&rdquo;
               </DialogTitle>
               <DialogDescription className="pt-0.5 text-xs text-muted-foreground flex items-center gap-1.5 min-w-0">
                 <span className="shrink-0">Current location:</span>
@@ -141,7 +146,7 @@ export function MoveFileDialog({
                   ) : (
                     <>
                       <Home className="h-3 w-3 text-primary shrink-0" />
-                      <span className="truncate">{projectName} (Root)</span>
+                      <span className="truncate">{effectiveRootLabel}</span>
                     </>
                   )}
                 </span>
@@ -228,7 +233,7 @@ export function MoveFileDialog({
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Home className={`h-4 w-4 shrink-0 ${selectedFolder === '' ? 'text-primary' : 'text-muted-foreground'}`} />
-                  <span className="truncate">{projectName} (Root)</span>
+                  <span className="truncate">{effectiveRootLabel}</span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {currentFolder === '' && (

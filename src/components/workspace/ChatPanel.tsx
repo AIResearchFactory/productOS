@@ -6,6 +6,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { appApi } from '@/api/app';
 import { telemetryApi, filesApi } from '@/api/server';
+import { getArtifactDirectory } from '@/lib/artifacts';
 import type { ProviderType, ChatMessage, WorkflowStep, ChatImageAttachmentPayload, ChatAttachmentMeta, GlobalSettings } from '@/api/contracts';
 import type { Comment } from '@/api/contracts';
 import { useChatAttachments } from '@/hooks/useChatAttachments';
@@ -738,25 +739,12 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
         appApi.listArtifacts(activeProject.id)
       ]).then(([files, artifacts]) => {
         // Flatten artifacts to get their relative file paths
-        const artifactPaths = artifacts.map(a => a.path || `${ARTIFACT_DIR_MAPPING[a.artifactType]}/${a.title}.md`);
+        const artifactPaths = artifacts.map(a => a.path || `${getArtifactDirectory(a.artifactType)}/${a.title}.md`);
         const fileOnlyPaths = files.filter((f: string) => !f.endsWith('/'));
         setProjectFiles([...fileOnlyPaths, ...artifactPaths]);
       }).catch(console.error);
     }
   }, [activeProject?.id]);
-
-  // Helper mapping for artifact directories (consistent with Workspace.tsx)
-  const ARTIFACT_DIR_MAPPING: Record<string, string> = {
-    roadmap: 'roadmaps',
-    product_vision: 'product-visions',
-    one_pager: 'one-pagers',
-    prd: 'prds',
-    initiative: 'initiatives',
-    competitive_research: 'competitive-research',
-    user_story: 'user-stories',
-    insight: 'insights',
-    presentation: 'presentations'
-  };
 
   // Deterministic test hook for E2E: inject a failed user message to validate retry UX.
   useEffect(() => {

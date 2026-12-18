@@ -5,5 +5,7 @@ export interface QualityIssue {
   suggestion?: string;
 }
 
-export function detectArtifactKind(fileNameOrPath: string): 'prd' | 'roadmap' | 'one_pager' | 'datasheet' | 'positioning' | 'presentation' | null;
-export function validateArtifactQuality(content: string, kind: 'prd' | 'roadmap' | 'one_pager' | 'datasheet' | 'positioning' | 'presentation' | null): QualityIssue[];
+export type ArtifactQualityKind = 'prd' | 'roadmap' | 'one_pager' | 'datasheet' | 'positioning' | 'presentation' | 'pr_faq' | 'blog' | 'user_story' | 'competitive' | 'insight';
+
+export function detectArtifactKind(fileNameOrPath: string): ArtifactQualityKind | null;
+export function validateArtifactQuality(content: string, kind: ArtifactQualityKind | string | null): QualityIssue[];

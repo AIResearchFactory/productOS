@@ -43,6 +43,9 @@ export function classifyFileType(filePath, content = '') {
   if (normalizedPath.includes('/insights/') || normalizedPath.startsWith('insights/')) {
     return 'research';
   }
+  if (normalizedPath.includes('/blogs/') || normalizedPath.startsWith('blogs/')) {
+    return 'blog';
+  }
 
   // 2. Content pattern heuristics
   if (content && typeof content === 'string') {

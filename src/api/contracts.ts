@@ -346,7 +346,7 @@ export interface WorkflowProgress {
   progress_percent: number;
 }
 
-export type ArtifactType = 'roadmap' | 'product_vision' | 'one_pager' | 'prd' | 'initiative' | 'competitive_research' | 'user_story' | 'insight' | 'presentation' | 'pr_faq';
+export type ArtifactType = 'roadmap' | 'product_vision' | 'one_pager' | 'prd' | 'initiative' | 'competitive_research' | 'user_story' | 'insight' | 'presentation' | 'pr_faq' | 'blog';
 
 export interface Artifact {
   id: string;

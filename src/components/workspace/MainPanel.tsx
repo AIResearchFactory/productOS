@@ -27,6 +27,7 @@ import { scrollToAnchor } from '@/lib/projectLinks';
 import { extractAndParseJson } from '@/lib/jsonUtils';
 import { Workflow, Artifact } from '@/api/types';
 import { appApi } from '@/api/app';
+import { isArtifactFilePath } from '@/lib/artifacts';
 
 import SkillEditor from './SkillEditor';
 
@@ -280,7 +281,7 @@ export default function MainPanel({
                     <div ref={tabsContainerRef} className="flex flex-1 items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth">
                     {openDocuments.map((doc) => {
                       const isSpecialDoc = ['welcome', 'product-home', 'project-settings', 'global-settings', 'skill'].includes(doc.type) || doc.type === 'skill';
-                      const isArtifactPath = ['roadmaps/', 'product-visions/', 'one-pagers/', 'prds/', 'initiatives/', 'competitive-research/', 'user-stories/', 'insights/', 'presentations/', 'artifacts/', 'pr-faqs/'].some(prefix => doc.id.startsWith(prefix));
+                      const isArtifactPath = isArtifactFilePath(doc.id);
                       const belongsToProject = isSpecialDoc || doc.id.startsWith('artifact-') || isArtifactPath || (activeProject?.documents?.some(d => d.id === doc.id || d.name === doc.name)) || (!doc.id.includes('://') && !doc.type.includes('external'));
 
                       return (
@@ -320,7 +321,7 @@ export default function MainPanel({
                             >
                               Reveal in Sidebar
                             </ContextMenuItem>
-                            {!isSpecialDoc && !isArtifactPath && !doc.id.startsWith('artifact-') && (
+                            {!isSpecialDoc && !doc.id.startsWith('artifact-') && (
                               <ContextMenuItem
                                 onClick={() => {
                                   window.dispatchEvent(new CustomEvent('productos:open-move-file-dialog', {
@@ -453,7 +454,7 @@ export default function MainPanel({
                   ) : activeDocument ? (
                     (() => {
                       const isSpecialDoc = ['welcome', 'product-home', 'project-settings', 'global-settings', 'skill'].includes(activeDocument.type) || activeDocument.type === 'skill';
-                      const isArtifactPath = ['roadmaps/', 'product-visions/', 'one-pagers/', 'prds/', 'initiatives/', 'competitive-research/', 'user-stories/', 'insights/', 'presentations/', 'artifacts/', 'pr-faqs/'].some(prefix => activeDocument.id.startsWith(prefix));
+                      const isArtifactPath = isArtifactFilePath(activeDocument.id);
                       const belongsToProject = isSpecialDoc || activeDocument.id.startsWith('artifact-') || isArtifactPath || (activeProject?.documents?.some(d => d.id === activeDocument.id || d.name === activeDocument.name)) || (!activeDocument.id.includes('://') && !activeDocument.type.includes('external'));
 
                       if (!belongsToProject && activeProject) {

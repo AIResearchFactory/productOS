@@ -98,11 +98,11 @@ your-project-name/
 
 Each project is a folder in your data directory containing:
 
-**Visible Files** (your content):
+**Visible Files & Artifact Folders** (your content):
 - `README.md` - Project overview and notes
-- `research-notes.md` - Your research findings
+- `research-notes.md` - Your research findings (supporting nested folders in **Files**)
 - `chat-2026-01-15.md` - AI chat transcripts (auto-created)
-- Any other `.md` files you create
+- Canonical artifact directories (`prds/`, `roadmaps/`, `competitive-research/`, `blogs/`, `pr-faqs/`, etc.) — managed in **Outputs (Artifacts)** with nested subfolder support
 
 **Hidden Folders** (system files):
 - `.metadata/` - Project configuration, metadata (`project.json`), Silent Learner memory (`memory.db`, `memory-packs/`), and OKF context steering (`_context/`)
@@ -472,8 +472,8 @@ This tab allows you to fine-tune how the AI behaves specifically for this projec
       "assets": { "logo_url": "https://example.com/logo.png" }
     }
     ```
-- **Project Artifact Templates**: Override the standard structure for PRDs, Roadmaps, etc.
-  - *Usage*: Select a template type (e.g., PRD) and paste your own Markdown structure.
+- **Project Artifact Templates**: Override the standard structure for PRDs, Roadmaps, Blogs, PR-FAQs, etc.
+  - *Usage*: Select a template type (e.g., PRD or Blog) and paste your own Markdown structure.
   - *Tip*: Each project can have its own unique templates, perfect for different clients or industries.
 
 ---
