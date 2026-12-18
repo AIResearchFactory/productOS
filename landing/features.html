@@ -8,20 +8,24 @@
     <meta name="description"
         content="Explore ProductOS features: Multi-model AI chat, visual research workflows, reusable AI agent skills, and full data ownership. The ultimate local-first AI command center for Product Managers." />
     <meta name="keywords" content="productOS features, AI research workflows, local-first LLM, product management AI, AI agent skills, MCP integrations, private AI chat, markdown AI workspace" />
+    <link rel="canonical" href="https://productos-app.site/features.html" />
     
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://productos-app.site/features" />
+    <meta property="og:url" content="https://productos-app.site/features.html" />
     <meta property="og:title" content="Features & Integrations — ProductOS | Local-First AI Research" />
     <meta property="og:description" content="Multi-model AI chat, visual workflows, and reusable AI agent skills. Built for Product Managers who value privacy and productivity." />
-    <meta property="og:image" content="https://productos-app.site/assets/hero-ui.png" />
+    <meta property="og:image" content="https://productos-app.site/assets/og-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ProductOS — Local-First AI Workspace for Product Managers (npx productos)" />
 
     <!-- Twitter -->
-    <meta property="twitter:card" content="summary_large_image" />
-    <meta property="twitter:url" content="https://productos-app.site/features" />
-    <meta property="twitter:title" content="Features & Integrations — ProductOS | Local-First AI Research" />
-    <meta property="twitter:description" content="Multi-model AI chat, visual workflows, and reusable AI agent skills. Built for Product Managers who value privacy and productivity." />
-    <meta property="twitter:image" content="https://productos-app.site/assets/hero-ui.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://productos-app.site/features.html" />
+    <meta name="twitter:title" content="Features & Integrations — ProductOS | Local-First AI Research" />
+    <meta name="twitter:description" content="Multi-model AI chat, visual workflows, and reusable AI agent skills. Built for Product Managers who value privacy and productivity." />
+    <meta name="twitter:image" content="https://productos-app.site/assets/og-card.png" />
 
     <!-- JSON-LD Schema for SoftwareApplication -->
     <script type="application/ld+json">
@@ -29,16 +33,21 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "ProductOS",
+      "alternateName": "ProductOS AI PM Workspace",
       "operatingSystem": "macOS, Windows, Linux",
       "applicationCategory": "ProductivityApplication",
+      "softwareRequirements": "Node.js",
+      "url": "https://productos-app.site/",
+      "downloadUrl": "https://www.npmjs.com/package/productos",
+      "codeRepository": "https://github.com/AIResearchFactory/productOS",
       "offers": {
         "@type": "Offer",
         "price": "0",
         "priceCurrency": "USD"
       },
       "description": "Local-first AI command center for product managers. Unify chats, notes, and research into a private local workspace.",
-      "softwareVersion": "0.2.0",
-      "license": "Open Source"
+      "softwareVersion": "0.5.1",
+      "license": "https://opensource.org/licenses/Apache-2.0"
     }
     </script>
 
@@ -50,26 +59,34 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "Can I generate a Product Requirements Document (PRD) with ProductOS?",
+          "name": "How does Silent Learner maintain project context?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. ProductOS allows you to create reusable 'Skills' (AI agents) specifically for PRD generation. By providing the AI with your project context, meeting notes, and research, it can generate a structured, high-quality PRD in seconds."
+            "text": "Silent Learner captures metadata from AI interactions and indexes project documents locally when you save, open, or import them, or when you run Optimize Memory (scanning the project root and one folder level below). File changes are broadcast rather than automatically adding new notes to retrieval, retrieval draws from previously scored files, and the general context loader reads fixed context files (README.md, research_log.md) and artifact metadata rather than arbitrary note contents—so attach a new or specific file directly with @file when you want its contents included immediately."
           }
         },
         {
           "@type": "Question",
-          "name": "Does ProductOS help with User Stories and Acceptance Criteria?",
+          "name": "Can I connect external tools like Jira or GitHub?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Absolutely. You can build workflows that take a feature description and automatically break it down into detailed user stories with acceptance criteria, formatted for Jira or Notion."
+            "text": "Yes. ProductOS natively supports the Model Context Protocol (MCP), letting you connect your AI to tools like Jira, GitHub, Notion, and Slack for live data queries and automated workflow steps."
           }
         },
         {
           "@type": "Question",
-          "name": "Is my company's data safe when using ProductOS?",
+          "name": "Does ProductOS support 100% offline local LLMs?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. ProductOS is local-first. Your project files, API keys, and conversation history never leave your machine. It is designed specifically for PMs working with confidential strategy and R&D data."
+            "text": "Yes. ProductOS connects to Ollama and LM Studio for completely offline, air-gapped AI operations. For Silent Learner deep enrichment, ProductOS uses local heuristic extraction when Auto Router is selected with hosted enrichment disabled, and runs AI-based deep enrichment when Ollama is the active local provider or hosted enrichment is explicitly enabled."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How are API keys and project files secured?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "API secrets are encrypted with AES-256-GCM and stored in secrets.encrypted.json using a master key in your OS keychain, or in ~/.productos_key on Linux when secret-tool is unavailable (secrets remain AES-256-GCM encrypted, though OS-keychain protection is not guaranteed in that fallback). All workspace files are saved directly on your hard drive as readable Markdown with no central ProductOS document server; default Google Analytics usage telemetry includes a persistent install ID and can be disabled under Anonymous Usage Analytics in settings."
           }
         }
       ]
@@ -118,7 +135,7 @@
                 <li><a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Navigation', event_label: 'FAQ' })">FAQ</a></li>
             </ul>
             <a href="https://www.npmjs.com/package/productos" id="nav-cta"
-                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Nav Download' })">
+                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-location="navbar">
                 Get Started →
             </a>
             <button class="nav-hamburger" id="nav-hamburger" aria-label="Menu" aria-expanded="false" aria-controls="nav-mobile-menu">
@@ -132,7 +149,7 @@
             <a href="data-ownership.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'Data Privacy' })">Data Privacy</a>
             <a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'FAQ' })">FAQ</a>
             <a href="https://www.npmjs.com/package/productos" class="btn btn-primary"
-                target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Mobile Nav Download' })">Get Started →</a>
+                target="_blank" rel="noopener noreferrer" data-location="mobile_nav">Get Started →</a>
         </div>
     </nav>
 
@@ -140,7 +157,7 @@
     <section id="features" style="padding-top: 140px;">
         <div class="container">
             <div class="section-label reveal">Features</div>
-            <h2 class="section-title reveal">Everything a product mind needs.</h2>
+            <h1 class="section-title reveal">Everything a product mind needs.</h1>
             <p class="section-sub reveal">Built for product managers, researchers, analysts, and anyone who uses AI to
                 think and create.</p>
 
@@ -148,7 +165,7 @@
             <div class="feature-highlight reveal">
                 <div class="feature-highlight-content">
                     <div class="fh-badge">🤖 AI Chat</div>
-                    <h3>Context-Aware AI Chat for <strong>User Stories & PRDs</strong></h3>
+                    <h2>Context-Aware AI Chat for <strong>User Stories & PRDs</strong></h2>
                     <p>Chat with Claude, GPT-4, Gemini, or local Ollama models. Every conversation is automatically
                         saved to your project as a Markdown file — no manual copy-pasting needed, ever again.</p>
                     <ul class="feature-list">
@@ -167,7 +184,7 @@
             <div class="feature-highlight feature-highlight--reversed reveal">
                 <div class="feature-highlight-content">
                     <div class="fh-badge">⚡ Workflows</div>
-                    <h3>Automate <strong>Competitive Research & Market Analysis</strong></h3>
+                    <h2>Automate <strong>Competitive Research & Market Analysis</strong></h2>
                     <p>Build drag-and-drop workflows that run multi-step AI research automatically. Process competitor
                         lists, analyze documents in parallel, and synthesize results — in minutes, not hours.</p>
                     <ul class="feature-list">
@@ -186,17 +203,17 @@
             <div class="feature-highlight reveal">
                 <div class="feature-highlight-content">
                     <div class="fh-badge">🎧 Silent Learner</div>
-                    <h3>Autonomous Local Context Engine — <strong>Zero Manual Tagging</strong></h3>
-                    <p>Stop wasting hours building datasets, fine-tuning models, or copy-pasting past meeting transcripts before every query. Silent Learner continuously listens to your local project workspace, meeting notes, PRDs, and team vocabulary — building a private local knowledge layer automatically while you work.</p>
+                    <h2>Local Context Engine — <strong>Zero Manual Tagging</strong></h2>
+                    <p>Stop wasting hours building datasets, fine-tuning models, or copy-pasting context manually. Silent Learner captures interaction metadata, indexes project documents when you save, open, or import them, and scans your workspace on demand when you run Optimize Memory (project root and one folder level below).</p>
                     <ul class="feature-list">
-                        <li><span class="check">✓</span> Passive background indexing — zero setup or dataset tagging required</li>
-                        <li><span class="check">✓</span> Deep project understanding — retains past decisions, meeting context, & team jargon</li>
-                        <li><span class="check">✓</span> Hybrid SLM + LLM routing — uses fast local models for memory & slashes cloud LLM costs</li>
-                        <li><span class="check">✓</span> 100% Private — all indexed project memory stays on your local machine</li>
+                        <li><span class="check">✓</span> Save/open/import indexing plus on-demand Optimize Memory scans — zero dataset tagging required</li>
+                        <li><span class="check">✓</span> Retrieval draws from previously scored files while core context loads README.md, research_log.md, and artifact metadata (attach specific notes anytime with @file)</li>
+                        <li><span class="check">✓</span> Heuristic or AI deep enrichment — uses local heuristic extraction with Auto Router when hosted enrichment is off, or Ollama / enabled hosted providers</li>
+                        <li><span class="check">✓</span> 100% Local Memory Store — all indexed project memory stays on your local machine</li>
                     </ul>
                 </div>
                 <div class="feature-highlight-visual">
-                    <img src="assets/Alex_use_case.png" alt="ProductOS Silent Learner autonomous context engine interface" loading="lazy" />
+                    <img src="assets/Alex_use_case.webp" alt="ProductOS Silent Learner autonomous context engine interface" width="1408" height="768" loading="lazy" />
                 </div>
             </div>
 
@@ -204,7 +221,7 @@
             <div class="feature-highlight reveal">
                 <div class="feature-highlight-content">
                     <div class="fh-badge">🧠 Skills</div>
-                    <h3>Reusable AI agents trained for your tasks</h3>
+                    <h2>Reusable AI agents trained for your tasks</h2>
                     <p>Create specialized AI agent templates — Research Assistants, PRD Generators, Competitive Analysts
                         — and reuse them across projects. Consistent quality, every time.</p>
                     <ul class="feature-list">
@@ -223,36 +240,36 @@
             <div class="features-grid">
                 <div class="feature-card reveal reveal-delay-1">
                     <div class="feature-card-icon">🗂️</div>
-                    <h4>Project Management</h4>
+                    <h3>Project Management</h3>
                     <p>Organize all your research, chats, and notes by project. Full history always available, always
                         searchable.</p>
                 </div>
                 <div class="feature-card reveal reveal-delay-2">
                     <div class="feature-card-icon">🔌</div>
-                    <h4>MCP Integrations</h4>
+                    <h3>MCP Integrations</h3>
                     <p>Connect GitHub, Jira, Notion, web search, databases — your AI gets real-time access to your
                         tools.</p>
                 </div>
                 <div class="feature-card reveal reveal-delay-3">
                     <div class="feature-card-icon">🔐</div>
-                    <h4>AES-256 Encryption</h4>
+                    <h3>AES-256 Encryption</h3>
                     <p>API keys stored with military-grade encryption. No data sent to external servers. Your secrets
                         stay yours.</p>
                 </div>
                 <div class="feature-card reveal reveal-delay-1">
                     <div class="feature-card-icon">📝</div>
-                    <h4>Markdown Native</h4>
+                    <h3>Markdown Native</h3>
                     <p>All data stored as plain Markdown. Git-friendly, human-readable, portable. Zero vendor lock-in.
                     </p>
                 </div>
                 <div class="feature-card reveal reveal-delay-2">
                     <div class="feature-card-icon">⚡</div>
-                    <h4>Local-First Speed</h4>
+                    <h3>Local-First Speed</h3>
                     <p>Powered by a lightweight Node.js backend and local file indexing. Fast and responsive on macOS, Windows, and Linux.</p>
                 </div>
                 <div class="feature-card reveal reveal-delay-3">
                     <div class="feature-card-icon">🤝</div>
-                    <h4>Team Collaboration</h4>
+                    <h3>Team Collaboration</h3>
                     <p>Share projects, skills, and workflows with your team via Git. Works with any text editor or IDE.
                     </p>
                 </div>
@@ -382,7 +399,7 @@
                         <span class="faq-toggle" aria-hidden="true">+</span>
                     </button>
                     <div id="faq-answer-1" class="faq-answer">
-                        <p>Silent Learner runs locally in the background, indexing meeting notes, PRDs, and project files as you work. It eliminates manual dataset tagging or constant copy-pasting, letting your AI understand team context automatically.</p>
+                        <p>Silent Learner captures metadata from AI interactions and indexes project documents locally when you save, open, or import them, or when you run <strong>Optimize Memory</strong> (scanning the project root and one folder level below). File changes are broadcast rather than automatically adding new notes to retrieval, retrieval draws from previously scored files, and the general context loader reads fixed context files (<code>README.md</code>, <code>research_log.md</code>) and artifact metadata rather than arbitrary note contents—so attach a new or specific file directly with <code>@file</code> when you want its contents included immediately.</p>
                     </div>
                 </div>
 
@@ -402,7 +419,7 @@
                         <span class="faq-toggle" aria-hidden="true">+</span>
                     </button>
                     <div id="faq-answer-3" class="faq-answer">
-                        <p>Yes. ProductOS connects to Ollama and LM Studio for completely offline, air-gapped AI operations. It can route context memory locally while leveraging cloud LLMs like Claude or GPT-4 only when needed.</p>
+                        <p>Yes. ProductOS connects to Ollama and LM Studio for completely offline, air-gapped AI operations. For Silent Learner deep enrichment, ProductOS uses local heuristic extraction when Auto Router is selected with hosted enrichment disabled, and runs AI-based deep enrichment when Ollama is the active local provider or hosted enrichment is explicitly enabled.</p>
                     </div>
                 </div>
 
@@ -412,7 +429,7 @@
                         <span class="faq-toggle" aria-hidden="true">+</span>
                     </button>
                     <div id="faq-answer-4" class="faq-answer">
-                        <p>Your API keys are stored in your OS native keychain and encrypted with AES-256-GCM. All workspace files are saved directly on your hard drive in human-readable Markdown format with zero cloud tracking.</p>
+                        <p>API secrets are encrypted with AES-256-GCM and stored in <code>secrets.encrypted.json</code> using a master key in your OS keychain, or in <code>~/.productos_key</code> on Linux when <code>secret-tool</code> is unavailable (secrets remain AES-256-GCM encrypted, though OS-keychain protection is not guaranteed in that fallback). All workspace files are saved directly on your hard drive as readable Markdown with no central ProductOS document server; default Google Analytics usage telemetry includes a persistent install ID and can be disabled under <strong>Anonymous Usage Analytics</strong> in settings.</p>
                     </div>
                 </div>
             </div>

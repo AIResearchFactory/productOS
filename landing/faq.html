@@ -8,13 +8,25 @@
     <meta name="description"
         content="Explicit FAQs about ProductOS: pricing, local-first data privacy, local LLM support (Ollama), and context retention for Product Managers." />
     <meta name="keywords" content="ProductOS FAQ, is ProductOS free, local LLM product management, ProductOS privacy, Ollama integration, PRD AI automation" />
+    <link rel="canonical" href="https://productos-app.site/faq.html" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://productos-app.site/faq.html" />
     <meta property="og:title" content="Frequently Asked Questions — ProductOS" />
     <meta property="og:description" content="All your questions answered about ProductOS: pricing, privacy, local LLMs, and setup." />
-    <meta property="og:image" content="https://productos-app.site/assets/hero-ui.png" />
+    <meta property="og:image" content="https://productos-app.site/assets/og-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ProductOS — Local-First AI Workspace for Product Managers (npx productos)" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://productos-app.site/faq.html" />
+    <meta name="twitter:title" content="Frequently Asked Questions — ProductOS" />
+    <meta name="twitter:description" content="All your questions answered about ProductOS: pricing, privacy, local LLMs, and setup." />
+    <meta name="twitter:image" content="https://productos-app.site/assets/og-card.png" />
 
     <!-- JSON-LD FAQ Schema for AI Engines & Search Crawlers -->
     <script type="application/ld+json">
@@ -35,7 +47,7 @@
           "name": "How does ProductOS handle data privacy?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "ProductOS is strictly local-first. All your project files, transcripts, PRDs, and chat logs are saved on your local machine using plain Markdown and optional AES-256-GCM encryption. We do not store or send your data to external servers."
+            "text": "ProductOS is strictly local-first for your files: PRDs, transcripts, notes, and chat logs stay on your machine as plain Markdown with no central ProductOS document server. API secrets are encrypted with AES-256-GCM in secrets.encrypted.json using the OS keychain (falling back to ~/.productos_key on Linux without secret-tool). When a cloud AI provider is selected, chat messages, @file references, and automatically included system-prompt excerpts from README.md and research_log.md are sent to that provider (use Ollama for offline local inference). Default Google Analytics usage telemetry includes a persistent install ID (pseudonymous) and can be disabled under Anonymous Usage Analytics in settings."
           }
         },
         {
@@ -43,7 +55,7 @@
           "name": "What is Silent Learner & Context Engine in ProductOS?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Silent Learner is ProductOS's autonomous local context engine. It continuously listens to your project workspace, meeting notes, and PRD updates while you work—building a private local knowledge layer without requiring manual dataset tagging, training, or constant copy-pasting."
+            "text": "Silent Learner captures metadata from AI interactions and indexes project documents locally when you save, open, or import them, or when you run Optimize Memory (scanning the project root and one folder level below). File changes are broadcast rather than automatically adding new notes to retrieval, and the general context loader reads fixed context files (README.md, research_log.md) and artifact metadata—attach specific files with @file when needed immediately."
           }
         },
         {
@@ -51,15 +63,15 @@
           "name": "Can I run local LLMs with ProductOS?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. ProductOS natively supports local LLM engines like Ollama, LM Studio, and custom CLI tools alongside cloud providers like Claude, GPT-4, and Gemini. It features hybrid routing to use fast local models for project memory and cloud LLMs for complex reasoning."
+            "text": "Yes. ProductOS natively supports local LLM engines like Ollama, LM Studio, and custom CLI tools alongside cloud providers like Claude, GPT-4, and Gemini. For Silent Learner deep enrichment, ProductOS uses local heuristic extraction when Auto Router is selected with hosted enrichment disabled, and runs AI-based deep enrichment when Ollama is the active local provider or hosted enrichment is enabled."
           }
         },
         {
           "@type": "Question",
-          "name": "How does ProductOS maintain project context better than standard web AI chats?",
+          "name": "How is ProductOS different from standard web AI tools (ChatGPT / Claude web)?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "ProductOS automatically binds notes, meeting transcripts, research docs, and project rules to your workspace directory. When you query AI models, relevant context is loaded automatically into the prompt window without requiring copy-pasting."
+            "text": "Standard web interfaces lack persistent local context and project file organization. ProductOS automatically organizes your workspace into projects, binds local document context to prompts, supports visual drag-and-drop workflow automations, and lets you switch between Claude, GPT-4, Gemini, and Ollama seamlessly in one UI."
           }
         },
         {
@@ -75,7 +87,7 @@
           "name": "What operating systems are supported?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "ProductOS runs on Node.js 20.19+ / 22.12+ across macOS (Apple Silicon & Intel), Windows 10/11, and Linux (Ubuntu, Debian, Fedora) via npx productos."
+            "text": "ProductOS runs on Node.js ^20.19.0 || >=22.12.0 (20.19+ on 20.x, or 22.12+) across macOS (Apple Silicon & Intel), Windows 10/11, and Linux (Ubuntu, Debian, Fedora) via npx productos."
           }
         }
       ]
@@ -119,7 +131,7 @@
                 <li><a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Navigation', event_label: 'FAQ' })" class="active">FAQ</a></li>
             </ul>
             <a href="https://www.npmjs.com/package/productos" id="nav-cta"
-                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Nav Download' })">
+                class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" data-location="navbar">
                 Get Started →
             </a>
             <button class="nav-hamburger" id="nav-hamburger" aria-label="Menu" aria-expanded="false" aria-controls="nav-mobile-menu">
@@ -133,7 +145,7 @@
             <a href="data-ownership.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'Data Privacy' })">Data Privacy</a>
             <a href="faq.html" onclick="gtag('event', 'navigate', { event_category: 'Mobile Navigation', event_label: 'FAQ' })" class="active">FAQ</a>
             <a href="https://www.npmjs.com/package/productos" class="btn btn-primary"
-                target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'Mobile Nav Download' })">Get Started →</a>
+                target="_blank" rel="noopener noreferrer" data-location="mobile_nav">Get Started →</a>
         </div>
     </nav>
 
@@ -154,17 +166,17 @@
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
                     <h3 style="color: var(--teal); margin-bottom: 12px;">How does ProductOS handle data privacy?</h3>
-                    <p>ProductOS is local-first. All your project files, notes, meeting transcripts, and AI conversation logs are saved directly to your local file system as plain Markdown files. Master encryption keys are stored securely in your OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service).</p>
+                    <p>ProductOS is local-first for your files: all project files, notes, meeting transcripts, and AI conversation logs stay on your local filesystem as plain Markdown with no central ProductOS document server. API secrets are encrypted with AES-256-GCM in <code>secrets.encrypted.json</code> using your OS keychain (falling back to <code>~/.productos_key</code> on Linux without <code>secret-tool</code>). When you select a cloud AI provider, chat messages, <code>@file</code> references, and automatically included system-prompt excerpts from <code>README.md</code> and <code>research_log.md</code> are sent to that provider (use Ollama for offline local inference). Default Google Analytics usage telemetry carries a persistent install ID (pseudonymous) and can be disabled under <strong>Anonymous Usage Analytics</strong> in settings.</p>
                 </article>
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
                     <h3 style="color: var(--teal); margin-bottom: 12px;">What is Silent Learner & Context Engine in ProductOS?</h3>
-                    <p>Silent Learner is ProductOS's autonomous local context engine. It continuously listens to your project workspace, meeting notes, and PRD updates while you work—building a private local knowledge layer without requiring manual dataset tagging, training, or constant copy-pasting.</p>
+                    <p>Silent Learner captures metadata from AI interactions and indexes project documents locally when you save, open, or import them, or when you run <strong>Optimize Memory</strong> (scanning the project root and one folder level below). File changes are broadcast rather than automatically adding new notes to retrieval, and the general context loader reads fixed context files (<code>README.md</code>, <code>research_log.md</code>) and artifact metadata—attach specific files with <code>@file</code> when needed immediately.</p>
                 </article>
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
                     <h3 style="color: var(--teal); margin-bottom: 12px;">Can I run local LLMs with ProductOS?</h3>
-                    <p>Yes! You can connect local AI runners like Ollama or LM Studio. ProductOS routes your prompts directly to local HTTP endpoints (e.g. localhost:11434), giving you 100% offline, private AI intelligence without sending a single byte to the cloud. It features hybrid routing to use fast local models for project memory and cloud LLMs for complex reasoning.</p>
+                    <p>Yes! You can connect local AI runners like Ollama or LM Studio. ProductOS routes your prompts directly to local HTTP endpoints (e.g. localhost:11434), giving you 100% offline, private AI intelligence without sending a single byte to the cloud. For Silent Learner deep enrichment, ProductOS uses local heuristic extraction when Auto Router is selected with hosted enrichment disabled, and runs AI-based deep enrichment when Ollama is the active local provider or hosted enrichment is enabled.</p>
                 </article>
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
@@ -179,12 +191,12 @@
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
                     <h3 style="color: var(--teal); margin-bottom: 12px;">What operating systems are supported?</h3>
-                    <p>ProductOS is cross-platform via Node.js (v20.19+ or v22.12+) on macOS (Apple Silicon &amp; Intel), Windows 10/11, and Linux. Install or run immediately with <code>npx productos</code> or <code>npm install -g productos</code>.</p>
+                    <p>ProductOS is cross-platform via Node.js (<code>^20.19.0 || &gt;=22.12.0</code> — 20.19+ on 20.x, or 22.12+) on macOS (Apple Silicon &amp; Intel), Windows 10/11, and Linux. Install or run immediately with <code>npx productos</code> or <code>npm install -g productos</code>.</p>
                 </article>
             </div>
 
             <div class="btn-group" style="margin-top: 60px;">
-                <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer" onclick="gtag('event', 'download', { event_category: 'Conversion', event_label: 'FAQ Page Download' })">Get ProductOS via npm</a>
+                <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer" data-location="faq_cta">Get ProductOS via npm</a>
                 <a href="index.html" class="btn btn-ghost btn-lg">Back to Home</a>
             </div>
         </div>
