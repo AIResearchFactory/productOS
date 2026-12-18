@@ -1,0 +1,424 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import net from 'node:net';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import {
+  TYPE_DIRS,
+  normalizeArtifactFolder,
+  normalizeArtifactSubfolder,
+  isCanonicalArtifactRoot,
+  createArtifact,
+  getArtifact,
+  deleteArtifact,
+  updateArtifactMetadata,
+  listArtifactFolders,
+  moveArtifact,
+  convertFileToArtifact,
+  reconcileArtifacts,
+} from '../../../node-backend/lib/artifacts.mjs';
+import { getProjectFiles } from '../../../node-backend/lib/projects.mjs';
+import { getProjectArtifactTemplates } from '../../../node-backend/lib/project-settings.mjs';
+import { clearEnrichmentQueue, drainEnrichmentQueue } from '../../../node-backend/lib/silent-learner/enrichment.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SERVER_PATH = path.resolve(__dirname, '../../../node-backend/server.mjs');
+
+let tempRoot;
+let tempProjectsDir;
+let tempHomeDir;
+let tempAppDataDir;
+const projectId = 'test-proj-folders-blogs';
+let projectPath;
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      srv.close(() => resolve(addr.port));
+    });
+  });
+}
+
+async function waitForHealth(port) {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+      if (res.ok) return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error('Server did not become healthy in time');
+}
+
+async function stopChild(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      resolve();
+    }, 3000);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    try { child.kill('SIGTERM'); } catch { resolve(); }
+  });
+}
+
+beforeEach(async () => {
+  tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'productos-art-folders-'));
+  tempProjectsDir = path.join(tempRoot, 'projects');
+  tempHomeDir = path.join(tempRoot, 'home');
+  tempAppDataDir = path.join(tempRoot, 'appdata');
+  await fs.mkdir(tempProjectsDir, { recursive: true });
+  await fs.mkdir(tempHomeDir, { recursive: true });
+  await fs.mkdir(tempAppDataDir, { recursive: true });
+
+  process.env.PROJECTS_DIR = tempProjectsDir;
+  process.env.HOME = tempHomeDir;
+  process.env.APP_DATA_DIR = tempAppDataDir;
+
+  projectPath = path.join(tempProjectsDir, projectId);
+  await fs.mkdir(path.join(projectPath, '.metadata'), { recursive: true });
+  await fs.writeFile(
+    path.join(projectPath, '.metadata', 'project.json'),
+    JSON.stringify({ id: projectId, name: 'Folders & Blogs Test' })
+  );
+});
+
+afterEach(async () => {
+  clearEnrichmentQueue();
+  await drainEnrichmentQueue();
+  await fs.rm(tempRoot, { recursive: true, force: true });
+  delete process.env.PROJECTS_DIR;
+  delete process.env.HOME;
+  delete process.env.APP_DATA_DIR;
+});
+
+test('Blog artifact type: TYPE_DIRS, folder aliases, creation, templates, and Files exclusion', async () => {
+  assert.strictEqual(TYPE_DIRS.blog, 'blogs');
+  assert.strictEqual(normalizeArtifactFolder('blog'), 'blogs');
+  assert.strictEqual(normalizeArtifactFolder('blogs'), 'blogs');
+  assert.strictEqual(normalizeArtifactFolder('blog-post'), 'blogs');
+  assert.strictEqual(normalizeArtifactFolder('blog_posts'), 'blogs');
+  assert.strictEqual(isCanonicalArtifactRoot('blogs'), true);
+  assert.strictEqual(isCanonicalArtifactRoot('blogs/2026'), false);
+
+  const blog = await createArtifact(projectId, 'blog', 'Launching ProductOS 1.0', '2026/announcements');
+  assert.strictEqual(blog.artifactType, 'blog');
+  assert.strictEqual(blog.id, 'blogs/2026/announcements/launching-productos-1-0.md');
+  assert.strictEqual(blog.path, 'blogs/2026/announcements/launching-productos-1-0.md');
+
+  // Must not duplicate into Files tree (regression for 72ce3adb)
+  await fs.writeFile(path.join(projectPath, 'notes.md'), '# Regular Note', 'utf8');
+  const projectFiles = await getProjectFiles(projectId);
+  assert.ok(projectFiles.includes('notes.md'));
+  assert.ok(!projectFiles.some((f) => f.startsWith('blogs/') || f === 'blogs/'));
+
+  // Custom .templates/blog.md must be loaded
+  await fs.mkdir(path.join(projectPath, '.templates'), { recursive: true });
+  await fs.writeFile(path.join(projectPath, '.templates', 'blog.md'), '# Custom Blog Template\n', 'utf8');
+  const templates = await getProjectArtifactTemplates(projectId);
+  assert.strictEqual(templates.blog, '# Custom Blog Template\n');
+});
+
+test('Nested artifact creation, collision avoidance on disk, and recursive reconciliation', async () => {
+  // Unmanifested file on disk must not be overwritten
+  await fs.mkdir(path.join(projectPath, 'prds', 'q3', 'mobile'), { recursive: true });
+  await fs.writeFile(path.join(projectPath, 'prds', 'q3', 'mobile', 'checkout.md'), '# Existing Unmanifested\n', 'utf8');
+
+  const created = await createArtifact(projectId, 'prd', 'Checkout', 'q3/mobile');
+  assert.strictEqual(created.id, 'prds/q3/mobile/checkout-2.md');
+  const existingContent = await fs.readFile(path.join(projectPath, 'prds', 'q3', 'mobile', 'checkout.md'), 'utf8');
+  assert.strictEqual(existingContent, '# Existing Unmanifested\n');
+
+  // Delete manifest and verify recursive reconstruction recovers both nested artifacts
+  await fs.rm(path.join(projectPath, '.metadata', 'artifacts.json'), { force: true });
+  const count = await reconcileArtifacts(projectId);
+  assert.strictEqual(count, 2);
+
+  const recovered1 = await getArtifact(projectId, 'prds/q3/mobile/checkout.md');
+  assert.strictEqual(recovered1.title, 'Existing Unmanifested');
+  assert.strictEqual(recovered1.artifactType, 'prd');
+  const recovered2 = await getArtifact(projectId, 'prds/q3/mobile/checkout-2.md');
+  assert.strictEqual(recovered2.title, 'Checkout');
+});
+
+test('Recursive legacy folder migration preserves existing canonical files', async () => {
+  await fs.mkdir(path.join(projectPath, 'prd', 'q3'), { recursive: true });
+  await fs.mkdir(path.join(projectPath, 'prds', 'q3'), { recursive: true });
+  await fs.writeFile(path.join(projectPath, 'prd', 'q3', 'new-spec.md'), '# New Legacy Spec\n', 'utf8');
+  await fs.writeFile(path.join(projectPath, 'prd', 'q3', 'shared.md'), '# Legacy Overwrite Attempt\n', 'utf8');
+  await fs.writeFile(path.join(projectPath, 'prds', 'q3', 'shared.md'), '# Canonical Winner\n', 'utf8');
+
+  await reconcileArtifacts(projectId);
+
+  assert.strictEqual(
+    await fs.readFile(path.join(projectPath, 'prds', 'q3', 'new-spec.md'), 'utf8'),
+    '# New Legacy Spec\n'
+  );
+  assert.strictEqual(
+    await fs.readFile(path.join(projectPath, 'prds', 'q3', 'shared.md'), 'utf8'),
+    '# Canonical Winner\n'
+  );
+});
+
+test('listArtifactFolders returns empty and populated subfolders and filters by type', async () => {
+  await fs.mkdir(path.join(projectPath, 'prds', 'empty-q3', 'nested'), { recursive: true });
+  await fs.mkdir(path.join(projectPath, 'blogs', '2026'), { recursive: true });
+  await fs.mkdir(path.join(projectPath, 'prds', '.hidden-ignored'), { recursive: true });
+
+  const allFolders = await listArtifactFolders(projectId);
+  assert.deepStrictEqual(allFolders, [
+    'blogs/2026',
+    'prds/empty-q3',
+    'prds/empty-q3/nested',
+  ]);
+
+  const prdFolders = await listArtifactFolders(projectId, 'prd');
+  assert.deepStrictEqual(prdFolders, ['prds/empty-q3', 'prds/empty-q3/nested']);
+
+  await assert.rejects(() => listArtifactFolders(projectId, 'not_a_real_type'), { statusCode: 400 });
+});
+
+test('moveArtifact moves file, sidecar, and comments while preserving metadata and guarding collisions', async () => {
+  const art = await createArtifact(projectId, 'competitive_research', 'Rival Analysis');
+  await updateArtifactMetadata(projectId, art.id, { confidence: 0.85, title: 'Rival Deep Dive' });
+
+  // Attach comments file
+  const commentsDir = path.join(projectPath, '.metadata', 'comments');
+  await fs.mkdir(commentsDir, { recursive: true });
+  const oldCommentsFile = path.join(commentsDir, 'competitive-research__rival-analysis.md.json');
+  await fs.writeFile(oldCommentsFile, JSON.stringify([{ id: 'c1', text: 'Check pricing' }]), 'utf8');
+
+  // Move root -> nested subfolder
+  const moved1 = await moveArtifact(projectId, art.id, '2026/q3');
+  assert.strictEqual(moved1.id, 'competitive-research/2026/q3/rival-analysis.md');
+  assert.strictEqual(moved1.path, 'competitive-research/2026/q3/rival-analysis.md');
+  assert.strictEqual(moved1.confidence, 0.85);
+  assert.strictEqual(moved1.title, 'Rival Deep Dive');
+
+  // Verify old sidecar & comments moved
+  await assert.rejects(() => fs.access(oldCommentsFile));
+  const newCommentsFile = path.join(commentsDir, 'competitive-research__2026__q3__rival-analysis.md.json');
+  assert.ok(JSON.parse(await fs.readFile(newCommentsFile, 'utf8')).length === 1);
+
+  const sidecar = JSON.parse(
+    await fs.readFile(path.join(projectPath, 'competitive-research/2026/q3/rival-analysis.json'), 'utf8')
+  );
+  assert.strictEqual(sidecar.id, 'competitive-research/2026/q3/rival-analysis.md');
+
+  // Collision guard: create same filename in root and attempt move back -> 409
+  await createArtifact(projectId, 'competitive_research', 'Rival Analysis');
+  await assert.rejects(() => moveArtifact(projectId, moved1.id, ''), { statusCode: 409 });
+
+  // Move to another empty folder succeeds
+  const moved2 = await moveArtifact(projectId, moved1.id, 'archive');
+  assert.strictEqual(moved2.id, 'competitive-research/archive/rival-analysis.md');
+});
+
+test('Regression guards: duplicate stem lookup, deep type realignment, nested delete, convert subfolder, traversal', async () => {
+  // 1. Duplicate filename stems across subfolders (regression for 657b59da)
+  const q1 = await createArtifact(projectId, 'prd', 'Overview', 'q1');
+  const q2 = await createArtifact(projectId, 'prd', 'Overview', 'q2');
+  await updateArtifactMetadata(projectId, q2.id, { confidence: 0.9 });
+  const loadedQ1 = await getArtifact(projectId, q1.id);
+  const loadedQ2 = await getArtifact(projectId, q2.id);
+  assert.strictEqual(loadedQ1.confidence, undefined);
+  assert.strictEqual(loadedQ2.confidence, 0.9);
+
+  // 2. Deeply nested artifact type realignment (regression for 7311a78a)
+  await fs.mkdir(path.join(projectPath, 'presentations', '2026', 'q3'), { recursive: true });
+  await fs.writeFile(path.join(projectPath, 'presentations', '2026', 'q3', 'deck.md'), '# Board Deck\n', 'utf8');
+  await fs.writeFile(
+    path.join(projectPath, '.metadata', 'artifacts.json'),
+    JSON.stringify([
+      {
+        id: 'presentations/2026/q3/deck.md',
+        artifactType: 'prd',
+        title: 'Board Deck',
+        projectId,
+        path: 'presentations/2026/q3/deck.md',
+      },
+    ]),
+    'utf8'
+  );
+  await reconcileArtifacts(projectId);
+  const realigned = await getArtifact(projectId, 'presentations/2026/q3/deck.md');
+  assert.strictEqual(realigned.artifactType, 'presentation');
+
+  // 3. Nested delete removes sidecar (regression for bca281bb)
+  await deleteArtifact(projectId, q1.id);
+  await assert.rejects(() => fs.access(path.join(projectPath, 'prds', 'q1', 'overview.json')));
+
+  // 4. convertFileToArtifact supports subfolder & rejects non-.md (regression for be9f1e21)
+  await fs.writeFile(path.join(projectPath, 'draft.md'), '# Blog Draft\nHello world', 'utf8');
+  const converted = await convertFileToArtifact(projectId, 'draft.md', 'blog', '2026');
+  assert.strictEqual(converted.id, 'blogs/2026/draft.md');
+  assert.strictEqual(converted.artifactType, 'blog');
+  await fs.writeFile(path.join(projectPath, 'image.png'), 'binary', 'utf8');
+  await assert.rejects(() => convertFileToArtifact(projectId, 'image.png', 'blog', '2026'), /only markdown/i);
+
+  // 5. Traversal & unsafe subfolder validation
+  for (const bad of ['../escape', 'q3/../../outside', '.metadata/secret', 'bad\0path', 'a/.hidden']) {
+    assert.throws(() => normalizeArtifactSubfolder(bad, 'prds'), { statusCode: 400 });
+    await assert.rejects(() => createArtifact(projectId, 'prd', 'Bad', bad), { statusCode: 400 });
+  }
+});
+
+test('HTTP server endpoints handle artifact folders, moves, renames, deletes, and edge errors', async () => {
+  const port = await getFreePort();
+  const child = spawn(process.execPath, [SERVER_PATH], {
+    env: {
+      ...process.env,
+      PRODUCTOS_NODE_SERVER_PORT: String(port),
+      PRODUCTOS_BIND_HOST: '127.0.0.1',
+      NODE_ENV: 'test',
+      ALLOW_UNENCRYPTED_SECRETS_FOR_TESTS: 'true',
+      HOME: tempHomeDir,
+      APP_DATA_DIR: tempAppDataDir,
+      PROJECTS_DIR: tempProjectsDir,
+      SKILLS_DIR: path.join(tempRoot, 'skills'),
+    },
+    stdio: 'ignore',
+  });
+
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    await waitForHealth(port);
+
+    // Create subfolder inside prds
+    let res = await fetch(`${baseUrl}/api/folders/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, folder_path: 'prds/q3-launch' }),
+    });
+    assert.strictEqual(res.status, 200);
+
+    // Reject dot-folder creation
+    res = await fetch(`${baseUrl}/api/folders/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, folder_path: 'prds/.secret' }),
+    });
+    assert.strictEqual(res.status, 400);
+
+    // List artifact folders includes empty folder
+    res = await fetch(`${baseUrl}/api/artifacts/folders?project_id=${encodeURIComponent(projectId)}`);
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(await res.json(), ['prds/q3-launch']);
+
+    // Create PRD at root and Blog in subfolder
+    res = await fetch(`${baseUrl}/api/artifacts/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, artifact_type: 'prd', title: 'Auth Spec' }),
+    });
+    assert.strictEqual(res.status, 200);
+    const prdArt = await res.json();
+    assert.strictEqual(prdArt.id, 'prds/auth-spec.md');
+
+    res = await fetch(`${baseUrl}/api/artifacts/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, artifact_type: 'blog', title: 'Release Notes', subfolder: '2026' }),
+    });
+    assert.strictEqual(res.status, 200);
+    const blogArt = await res.json();
+    assert.strictEqual(blogArt.id, 'blogs/2026/release-notes.md');
+
+    // Add comment on prd before moving
+    res = await fetch(`${baseUrl}/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(prdArt.id)}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ comments: [{ id: 'c1', text: 'Need NFRs', status: 'open' }] }),
+    });
+    assert.strictEqual(res.status, 200);
+
+    // Move PRD into prds/q3-launch
+    res = await fetch(`${baseUrl}/api/artifacts/move`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, artifact_id: prdArt.id, target_folder: 'q3-launch' }),
+    });
+    assert.strictEqual(res.status, 200);
+    const movedArt = await res.json();
+    assert.strictEqual(movedArt.id, 'prds/q3-launch/auth-spec.md');
+
+    // Reject renaming canonical root folder
+    res = await fetch(`${baseUrl}/api/folders/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, old_path: 'prds', new_path: 'specs' }),
+    });
+    assert.strictEqual(res.status, 400);
+
+    // Reject escaping category root on artifact subfolder rename
+    res = await fetch(`${baseUrl}/api/folders/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, old_path: 'prds/q3-launch', new_path: 'blogs/q3-launch' }),
+    });
+    assert.strictEqual(res.status, 400);
+
+    // Reject moving folder into itself
+    res = await fetch(`${baseUrl}/api/folders/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, old_path: 'prds/q3-launch', new_path: 'prds/q3-launch/nested' }),
+    });
+    assert.strictEqual(res.status, 400);
+
+    // Rename prds/q3-launch -> prds/q4-launch
+    res = await fetch(`${baseUrl}/api/folders/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, old_path: 'prds/q3-launch', new_path: 'prds/q4-launch' }),
+    });
+    assert.strictEqual(res.status, 200);
+
+    // Case-only rename prds/q4-launch -> prds/Q4-Launch
+    res = await fetch(`${baseUrl}/api/folders/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId, old_path: 'prds/q4-launch', new_path: 'prds/Q4-Launch' }),
+    });
+    assert.strictEqual(res.status, 200);
+
+    // Verify artifact & comments followed the folder renames
+    res = await fetch(`${baseUrl}/api/artifacts/get?project_id=${encodeURIComponent(projectId)}&artifact_type=prd&artifact_id=${encodeURIComponent('prds/Q4-Launch/auth-spec.md')}`);
+    assert.strictEqual(res.status, 200);
+    res = await fetch(`${baseUrl}/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent('prds/Q4-Launch/auth-spec.md')}/comments`);
+    assert.strictEqual(res.status, 200);
+    const comments = await res.json();
+    assert.strictEqual(comments.length, 1);
+
+    // Reject deleting canonical root folder
+    res = await fetch(`${baseUrl}/api/folders/delete?project_id=${encodeURIComponent(projectId)}&folder_path=blogs`, {
+      method: 'DELETE',
+    });
+    assert.strictEqual(res.status, 400);
+
+    // Delete subfolder prds/Q4-Launch removes artifact from manifest
+    res = await fetch(`${baseUrl}/api/folders/delete?project_id=${encodeURIComponent(projectId)}&folder_path=${encodeURIComponent('prds/Q4-Launch')}`, {
+      method: 'DELETE',
+    });
+    assert.strictEqual(res.status, 200);
+
+    res = await fetch(`${baseUrl}/api/artifacts/list?project_id=${encodeURIComponent(projectId)}`);
+    assert.strictEqual(res.status, 200);
+    const remaining = await res.json();
+    assert.strictEqual(remaining.length, 1);
+    assert.strictEqual(remaining[0].id, 'blogs/2026/release-notes.md');
+  } finally {
+    await stopChild(child);
+  }
+});
