@@ -128,6 +128,7 @@ The primary mission of **ProductOS** is to give you ownership and power over you
 | **Research Log** | **Timeline UI** | Chronological audit trail of all AI actions, commands, and research steps. |
 
 ### 🚀 Recent Improvements
+*   📰 **Blog Artifacts & Artifact Subfolders**: Create `Blog` artifacts (`blogs/`) and organize any artifact category (PRDs, Competitive Research, Blogs, etc.) into nested subfolders with move, rename, and delete support.
 *   🧠 **Silent Learner Mode**: Local-first memory capture, OKF product context steering, privacy redaction filters, and knowledge health diagnostics.
 *   🌌 **Google Antigravity (`agy`) Support**: Full CLI model discovery, authentication guidance, and setup improvements.
 *   🧠 **Agent Thinking**: Collapsible "Thinking Process" accordion for better visibility into agent reasoning.
@@ -218,6 +219,8 @@ Application data is stored within your system's standard `AppDataDirectory` by d
 | **`projects/`** | Main directory containing individual research projects. |
 | **`projects/project-alpha/.metadata/project.json`** | Project metadata (id, name, goal, skills, etc.). |
 | **`projects/project-alpha/.metadata/settings.json`** | Project-specific configuration settings. |
+| **`projects/project-alpha/.metadata/artifacts.json`** | Manifest tracking project artifacts across canonical category folders and subfolders. |
+| **`projects/project-alpha/prds/`, `roadmaps/`, `blogs/`, ...** | Structured artifact directories (supporting nested subfolders, `.md` content, and `.json` sidecars). |
 | **`projects/project-alpha/chat-001.md`** | AI conversation artifacts/history. |
 | **`projects/project-alpha/*.md`** | All research notes, analyses, and project outputs. |
 | ---
