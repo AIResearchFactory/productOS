@@ -250,6 +250,31 @@ export default function MarkdownEditor({
   const projectIdRef = useRef(projectId);
   const activeDocNameRef = useRef(activeDoc.name);
   const suppressFlushRef = useRef(false);
+  const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const activeSaveRef = useRef<Promise<unknown> | null>(null);
+
+  const enqueueWrite = useCallback((targetProjectId: string, targetFileName: string, contentToSave: string) => {
+    const runWrite = async () => {
+      await appApi.writeMarkdownFile(targetProjectId, targetFileName, contentToSave);
+      if (
+        projectIdRef.current === targetProjectId &&
+        activeDocNameRef.current === targetFileName &&
+        contentRef.current === contentToSave
+      ) {
+        hasChangesRef.current = false;
+        setHasChanges(false);
+      }
+    };
+    const nextPromise = saveChainRef.current.then(runWrite, runWrite);
+    activeSaveRef.current = nextPromise;
+    saveChainRef.current = nextPromise.catch(() => {});
+    nextPromise.finally(() => {
+      if (activeSaveRef.current === nextPromise) {
+        activeSaveRef.current = null;
+      }
+    }).catch(() => {});
+    return nextPromise;
+  }, []);
 
   useEffect(() => {
     contentRef.current = content;
@@ -296,22 +321,10 @@ export default function MarkdownEditor({
       const detail = (e as CustomEvent<{ projectId?: string; filePath?: string; folderPrefix?: string; promises?: Promise<unknown>[] }>).detail;
       if (!matchesTarget(detail)) return;
       if (hasChangesRef.current && projectIdRef.current && activeDocNameRef.current && !suppressFlushRef.current) {
-        const targetProjectId = projectIdRef.current;
-        const targetFileName = activeDocNameRef.current;
-        const contentToSave = contentRef.current;
-        const promise = appApi
-          .writeMarkdownFile(targetProjectId, targetFileName, contentToSave)
-          .then(() => {
-            if (
-              projectIdRef.current === targetProjectId &&
-              activeDocNameRef.current === targetFileName &&
-              contentRef.current === contentToSave
-            ) {
-              hasChangesRef.current = false;
-              setHasChanges(false);
-            }
-          });
+        const promise = enqueueWrite(projectIdRef.current, activeDocNameRef.current, contentRef.current);
         detail?.promises?.push(promise);
+      } else if (activeSaveRef.current) {
+        detail?.promises?.push(activeSaveRef.current);
       }
     };
 
@@ -331,16 +344,16 @@ export default function MarkdownEditor({
       window.removeEventListener('productos:flush-active-editor', handleFlushEditor);
       window.removeEventListener('productos:suppress-editor-flush', handleSuppressFlush);
     };
-  }, [isPathTransitioning]);
+  }, [isPathTransitioning, enqueueWrite]);
 
   // Flush unsaved edits on unmount when editor key changes on tab switch
   useEffect(() => {
     return () => {
       if (!suppressFlushRef.current && hasChangesRef.current && projectIdRef.current && activeDocNameRef.current) {
-        appApi.writeMarkdownFile(projectIdRef.current, activeDocNameRef.current, contentRef.current).catch(() => {});
+        enqueueWrite(projectIdRef.current, activeDocNameRef.current, contentRef.current).catch(() => {});
       }
     };
-  }, []);
+  }, [enqueueWrite]);
 
   // ────────────────────────────────────────────────────────────────
   // AI Autocomplete Hook
@@ -460,7 +473,7 @@ ${selectedText}`;
     if (prevDocRef.current.id !== activeDoc.id) {
       if (hasChanges && projectId && prevDocRef.current.name) {
         console.log('Auto-saving before switch:', prevDocRef.current.name);
-        appApi.writeMarkdownFile(projectId, prevDocRef.current.name, contentRef.current)
+        enqueueWrite(projectId, prevDocRef.current.name, contentRef.current)
           .then(() => {
             telemetryApi.track('file.edited');
           })
@@ -492,17 +505,17 @@ ${selectedText}`;
   // Auto-save: 25s of idle
   // ────────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (hasChanges && !loading) {
+    if (hasChanges && !loading && !isEditLocked) {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = setTimeout(() => {
         const idleTime = Date.now() - lastChangeTime.current;
-        if (idleTime >= 24000) handleSave(true);
+        if (idleTime >= 24000 && !isLockedRef.current) handleSave(true);
       }, 25000);
     }
     return () => {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     };
-  }, [content, hasChanges, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [content, hasChanges, loading, isEditLocked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ────────────────────────────────────────────────────────────────
   // Save
@@ -516,11 +529,7 @@ ${selectedText}`;
     setLoading(true);
     const contentToSave = content;
     try {
-      await appApi.writeMarkdownFile(projectId, activeDoc.name, contentToSave);
-      if (contentRef.current === contentToSave) {
-        hasChangesRef.current = false;
-        setHasChanges(false);
-      }
+      await enqueueWrite(projectId, activeDoc.name, contentToSave);
       telemetryApi.track('file.edited');
       if (!silent) toast({ title: 'Success', description: 'Document saved successfully' });
     } catch (error) {

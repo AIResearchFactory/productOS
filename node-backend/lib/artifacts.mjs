@@ -12,8 +12,23 @@ import {
   removeCommentsForPath as removeCommentsEntry,
   renameCommentsForFolder,
   removeCommentsForFolder,
+  stageCommentsRemovalForFolder,
+  restoreStagedCommentsRemoval,
+  commitStagedCommentsRemoval,
   rollbackCommentActions,
 } from './comments.mjs';
+
+async function writeFileAtomic(filePath, content) {
+  const dir = path.dirname(filePath);
+  const tmpPath = path.join(dir, `.${path.basename(filePath)}.tmp-${randomUUID()}`);
+  try {
+    await fs.writeFile(tmpPath, content, 'utf8');
+    await fs.rename(tmpPath, filePath);
+  } catch (err) {
+    await fs.rm(tmpPath, { force: true }).catch(() => {});
+    throw err;
+  }
+}
 
 function mergeSafeSidecarFields(target, source, preserveIdentity = false) {
   if (!source || typeof source !== 'object' || Array.isArray(source)) return target;
@@ -704,7 +719,7 @@ export async function moveArtifact(projectId, artifactId, targetSubfolder = '') 
           if (sidecarData.path) sidecarData.path = newRelPath;
           if (normType) sidecarData.artifactType = normType;
           sidecarData.updated = now;
-          await fs.writeFile(newSidecarPath, JSON.stringify(sidecarData, null, 2), 'utf8');
+          await writeFileAtomic(newSidecarPath, JSON.stringify(sidecarData, null, 2));
         }
       }
 
@@ -716,9 +731,9 @@ export async function moveArtifact(projectId, artifactId, targetSubfolder = '') 
       }
       if (sidecarMoved && originalSidecarRaw !== null) {
         await fs.rename(newSidecarPath, oldSidecarPath).catch(() => {});
-        await fs.writeFile(oldSidecarPath, originalSidecarRaw, 'utf8').catch(() => {});
+        await writeFileAtomic(oldSidecarPath, originalSidecarRaw).catch(() => {});
       } else if (originalSidecarRaw !== null && oldSidecarPath === newSidecarPath) {
-        await fs.writeFile(oldSidecarPath, originalSidecarRaw, 'utf8').catch(() => {});
+        await writeFileAtomic(oldSidecarPath, originalSidecarRaw).catch(() => {});
       }
       if (manifestWritten) {
         await writeManifest(projectId, originalArtifacts).catch(() => {});
@@ -1350,8 +1365,9 @@ async function syncFolderRenameMetadata(projectId, project, oldPrefix, newPrefix
                             if (sidecarData.path) sidecarData.path = relMdPath;
                             if (alignedType) sidecarData.artifactType = alignedType;
                             sidecarData.updated = now;
-                            await fs.writeFile(jsonPath, JSON.stringify(sidecarData, null, 2), 'utf8');
+                            // Register backup before replacing atomically so rollback restores original content on any subsequent failure
                             modifiedSidecars.push({ jsonPath, originalRaw });
+                            await writeFileAtomic(jsonPath, JSON.stringify(sidecarData, null, 2));
                         }
                     } catch (err) {
                         if (strict) throw err;
@@ -1373,7 +1389,7 @@ async function syncFolderRenameMetadata(projectId, project, oldPrefix, newPrefix
         }
         for (let i = modifiedSidecars.length - 1; i >= 0; i--) {
             const { jsonPath, originalRaw } = modifiedSidecars[i];
-            await fs.writeFile(jsonPath, originalRaw, 'utf8').catch(() => {});
+            await writeFileAtomic(jsonPath, originalRaw).catch(() => {});
         }
         if (manifestWritten) {
             await writeManifest(projectId, originalArtifacts).catch(() => {});
@@ -1579,20 +1595,21 @@ export async function deleteProjectFolder(projectId, folderPath) {
             await fs.rename(target, stagedTarget);
         }
 
+        // Phase 1 (reversible): stage comments and update manifest
+        let stagedComments = null;
         let manifestWritten = false;
         try {
+            stagedComments = await stageCommentsRemovalForFolder(project.path, folderNorm, deletedRelFiles);
             if (remaining.length !== artifacts.length) {
                 await writeManifest(projectId, remaining);
                 manifestWritten = true;
             }
-            await removeCommentsForFolder(project.path, folderNorm, deletedRelFiles);
-            if (stagedTarget) {
-                await fs.rm(stagedTarget, { recursive: true, force: true });
-                stagedTarget = null;
-            }
         } catch (syncErr) {
             if (manifestWritten) {
                 await writeManifest(projectId, originalArtifacts).catch(() => {});
+            }
+            if (stagedComments) {
+                await restoreStagedCommentsRemoval(stagedComments);
             }
             if (stagedTarget) {
                 await fs.rename(stagedTarget, target).catch((rollbackErr) => {
@@ -1600,6 +1617,14 @@ export async function deleteProjectFolder(projectId, folderPath) {
                 });
             }
             throw syncErr;
+        }
+
+        // Phase 2 (committed): permanently remove staged data without rolling back the committed manifest
+        await commitStagedCommentsRemoval(stagedComments);
+        if (stagedTarget) {
+            await fs.rm(stagedTarget, { recursive: true, force: true }).catch((cleanupErr) => {
+                console.warn('[Artifacts] Failed post-commit cleanup of staged folder:', cleanupErr?.message || cleanupErr);
+            });
         }
 
         if (remaining.length !== artifacts.length) {

@@ -503,7 +503,7 @@ export default function RichMarkdownEditor({
   // Sync read-only state
   useEffect(() => {
     if (editor && !editor.isDestroyed) {
-      editor.setEditable(!readOnly);
+      editor.setEditable(!readOnly, false);
     }
   }, [editor, readOnly]);
 

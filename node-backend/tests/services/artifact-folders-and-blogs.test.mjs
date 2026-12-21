@@ -29,8 +29,10 @@ import { classifyFileType } from '../../../node-backend/lib/silent-learner/conte
 import { enrichDeep, enrichRelational } from '../../../node-backend/lib/silent-learner/enrichment.mjs';
 import {
   getCommentFilePath,
+  getCommentFolderPath,
   readCommentsForPath,
   writeCommentsForPath,
+  renameCommentsForFolder,
 } from '../../../node-backend/lib/comments.mjs';
 import { getProjectFiles } from '../../../node-backend/lib/projects.mjs';
 import { getProjectArtifactTemplates } from '../../../node-backend/lib/project-settings.mjs';
@@ -688,4 +690,90 @@ test('Minor #13 & #15: legacy migration sidecar/comment handling and classifier 
   // #15: Canonical directory takes priority over filename heuristics
   assert.strictEqual(classifyFileType('blogs/2026/prd-retro.md'), 'blog');
   assert.strictEqual(classifyFileType('prd-v2.md'), 'prd');
+});
+
+test('Disjoint comment paths, shared legacy key guard, and rename/delete comment rollback', async (t) => {
+  // 1. Disjoint file vs directory encoding: blogs/post.md and blogs/post.md.json/reply.md coexist cleanly
+  await fs.mkdir(path.join(projectPath, 'blogs', 'post.md.json'), { recursive: true });
+  await fs.writeFile(path.join(projectPath, 'blogs', 'post.md'), '# Post\n', 'utf8');
+  await fs.writeFile(path.join(projectPath, 'blogs', 'post.md.json', 'reply.md'), '# Reply\n', 'utf8');
+  await writeCommentsForPath(projectPath, 'blogs/post.md', [{ id: 'c-file', text: 'on file' }]);
+  await writeCommentsForPath(projectPath, 'blogs/post.md.json/reply.md', [{ id: 'c-nested', text: 'on nested' }]);
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/post.md')).comments[0].id, 'c-file');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/post.md.json/reply.md')).comments[0].id, 'c-nested');
+
+  // Legacy unprefixed nested comment file is still readable and migrated cleanly on write
+  const legacyNestedPath = path.join(projectPath, '.metadata', 'comments', 'blogs', 'legacy-nested.md.json');
+  await fs.mkdir(path.dirname(legacyNestedPath), { recursive: true });
+  await fs.writeFile(legacyNestedPath, JSON.stringify([{ id: 'c-ln', text: 'legacy nested' }]), 'utf8');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/legacy-nested.md')).comments[0].id, 'c-ln');
+  await writeCommentsForPath(projectPath, 'blogs/legacy-nested.md', [{ id: 'c-ln2', text: 'updated' }]);
+  await assert.rejects(() => fs.access(legacyNestedPath));
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/legacy-nested.md')).comments[0].id, 'c-ln2');
+
+  // 2. Shared legacy flat key among multiple moved artifacts is NOT arbitrarily assigned during folder rename
+  const parentA = await createArtifact(projectId, 'blog', 'Post', 'parent/q/1');
+  const parentB = await createArtifact(projectId, 'blog', 'Post', 'parent/q__1');
+  const sharedLegacy = path.join(projectPath, '.metadata', 'comments', 'blogs__parent__q__1__post.md.json');
+  await fs.mkdir(path.dirname(sharedLegacy), { recursive: true });
+  await fs.writeFile(sharedLegacy, JSON.stringify([{ id: 'c-shared', text: 'ambiguous' }]), 'utf8');
+  await renameProjectFolder(projectId, 'blogs/parent', 'blogs/moved-parent');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/moved-parent/q/1/post.md')).exists, false);
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/moved-parent/q__1/post.md')).exists, false);
+  await fs.access(sharedLegacy);
+  assert.ok(parentA.id && parentB.id);
+
+  if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    t.skip('Permission-based rollback tests skipped when running as root');
+    return;
+  }
+
+  // 3. renameCommentsForFolder rolls back canonical comment move when legacy migration throws
+  const rbArt = await createArtifact(projectId, 'blog', 'Rollback Doc', 'rb-old');
+  await writeCommentsForPath(projectPath, rbArt.id, [{ id: 'c-rb-canon', text: 'must survive' }]);
+  const rbLegacy = path.join(projectPath, '.metadata', 'comments', 'blogs__rb-old__legacy-only.md.json');
+  await fs.writeFile(rbLegacy, JSON.stringify([{ id: 'c-rb-leg', text: 'legacy' }]), 'utf8');
+  const commentsRoot = path.join(projectPath, '.metadata', 'comments');
+  const blogsCommentDir = await getCommentFolderPath(projectPath, 'blogs');
+  await fs.chmod(blogsCommentDir, 0o755);
+  await fs.chmod(commentsRoot, 0o555);
+  try {
+    await assert.rejects(() =>
+      renameCommentsForFolder(projectPath, 'blogs/rb-old', 'blogs/rb-new', [
+        'blogs/rb-new/rollback-doc.md',
+        'blogs/rb-new/legacy-only.md',
+      ])
+    );
+  } finally {
+    await fs.chmod(commentsRoot, 0o755);
+  }
+  assert.strictEqual((await readCommentsForPath(projectPath, rbArt.id)).comments[0].id, 'c-rb-canon');
+
+  // 4. deleteProjectFolder preserves & restores canonical comments if manifest write fails
+  const manifestPath = path.join(projectPath, '.metadata', 'artifacts.json');
+  await fs.chmod(manifestPath, 0o444);
+  try {
+    await assert.rejects(() => deleteProjectFolder(projectId, 'blogs/rb-old'));
+  } finally {
+    await fs.chmod(manifestPath, 0o644);
+  }
+  assert.strictEqual((await readCommentsForPath(projectPath, rbArt.id)).comments[0].id, 'c-rb-canon');
+
+  // 5. Post-commit fs.rm failure does NOT roll back committed manifest/folder
+  const rmArt = await createArtifact(projectId, 'blog', 'Post Commit', 'pc-del/sub');
+  const pcSubDir = path.join(projectPath, 'blogs', 'pc-del', 'sub');
+  await fs.chmod(pcSubDir, 0o555);
+  try {
+    // deleteProjectFolder commits staging + manifest update even if descendant fs.rm fails
+    await deleteProjectFolder(projectId, 'blogs/pc-del');
+  } finally {
+    await fs.chmod(pcSubDir, 0o755).catch(() => {});
+    const blogsEntries = await fs.readdir(path.join(projectPath, 'blogs')).catch(() => []);
+    for (const name of blogsEntries) {
+      if (name.startsWith('.deleting-')) {
+        await fs.chmod(path.join(projectPath, 'blogs', name, 'sub'), 0o755).catch(() => {});
+      }
+    }
+  }
+  await assert.rejects(() => getArtifact(projectId, rmArt.id), { statusCode: 404 });
 });

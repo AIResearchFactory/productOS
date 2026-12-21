@@ -181,6 +181,8 @@ export default function Workspace() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
 
   const [openDocuments, setOpenDocuments] = useState<Document[]>([]);
+  const openDocumentsRef = useRef<Document[]>([]);
+  openDocumentsRef.current = openDocuments;
   const [activeDocument, setActiveDocument] = useState<Document | null>(null);
   const [isShuttingDown, setIsShuttingDown] = useState(false);
   const [coordinationState, setCoordinationState] = useState<InstanceCoordinationState>(() => instanceCoordinator.getState());
@@ -1148,19 +1150,25 @@ export default function Workspace() {
   };
 
   const handleDocumentClose = (docId: string) => {
-    const docToClose = openDocuments.find(d => d.id === docId);
+    const docToClose = openDocumentsRef.current.find(d => d.id === docId);
     const isUserDocument = docToClose && ['document', 'chat', 'skill', 'artifact'].includes(docToClose.type);
     if (isUserDocument) {
       telemetryApi.track('file.closed');
     }
 
-    const newDocs = openDocuments.filter(d => d.id !== docId);
-    setOpenDocuments(newDocs);
-    if (activeDocument?.id === docId && newDocs.length > 0) {
-      setActiveDocument(newDocs[newDocs.length - 1]);
-    } else if (newDocs.length === 0) {
-      setActiveDocument(null);
-    }
+    let nextFallback: Document | null = null;
+    setOpenDocuments(prev => {
+      const remaining = prev.filter(d => d.id !== docId);
+      openDocumentsRef.current = remaining;
+      nextFallback = remaining.length > 0 ? remaining[remaining.length - 1] : null;
+      return remaining;
+    });
+    setActiveDocument(prev => {
+      if (prev?.id !== docId) return prev;
+      if (nextFallback !== null) return nextFallback;
+      const remaining = openDocumentsRef.current.filter(d => d.id !== docId);
+      return remaining.length > 0 ? remaining[remaining.length - 1] : null;
+    });
   };
 
   const handleNewProject = () => {

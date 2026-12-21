@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { safeJoin } from './paths.mjs';
 import { safeJsonParse } from './safe-json.mjs';
 
@@ -13,6 +14,15 @@ async function pathExists(targetPath) {
   try {
     await fs.access(targetPath);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+async function fileExists(targetPath) {
+  try {
+    const stat = await fs.lstat(targetPath);
+    return stat.isFile();
   } catch {
     return false;
   }
@@ -40,21 +50,45 @@ function splitValidatedSegments(relPath) {
   return { norm, segments };
 }
 
+/**
+ * Disjoint canonical encoding:
+ *   directory segments -> d_<segment>
+ *   comment leaf files -> f_<filename>.json
+ * A comment file path can never collide with a directory path for a nested artifact.
+ */
 export async function getCommentFilePath(projectPath, relPath) {
   const commentsDir = await getCommentsDir(projectPath);
   const { segments } = splitValidatedSegments(relPath);
-  const last = segments[segments.length - 1];
-  return safeJoin(commentsDir, ...segments.slice(0, -1), `${last}.json`);
+  const dirSegs = segments.slice(0, -1).map((seg) => `d_${seg}`);
+  const fileSeg = `f_${segments[segments.length - 1]}.json`;
+  return safeJoin(commentsDir, ...dirSegs, fileSeg);
 }
 
-export async function getLegacyCommentFilePath(projectPath, relPath) {
+export async function getCommentFolderPath(projectPath, folderRel) {
+  const commentsDir = await getCommentsDir(projectPath);
+  const { segments } = splitValidatedSegments(folderRel);
+  const dirSegs = segments.map((seg) => `d_${seg}`);
+  return safeJoin(commentsDir, ...dirSegs);
+}
+
+export async function getLegacyFlatCommentFilePath(projectPath, relPath) {
   const { norm } = splitValidatedSegments(relPath);
+  const commentsDir = await getCommentsDir(projectPath);
+  return safeJoin(commentsDir, `${norm.replace(/\//g, '__')}.json`);
+}
+
+export async function getLegacyNestedCommentFilePath(projectPath, relPath) {
+  const { norm, segments } = splitValidatedSegments(relPath);
   if (!norm.includes('/')) {
     return null;
   }
   const commentsDir = await getCommentsDir(projectPath);
-  return safeJoin(commentsDir, `${norm.replace(/\//g, '__')}.json`);
+  const last = segments[segments.length - 1];
+  return safeJoin(commentsDir, ...segments.slice(0, -1), `${last}.json`);
 }
+
+// Keep previous export name working for any callers importing it
+export { getLegacyFlatCommentFilePath as getLegacyCommentFilePath };
 
 export async function isLegacyCommentKeyAmbiguous(projectPath, relPath, excludeRelPaths = new Set()) {
   const norm = normalizeCommentRelPath(relPath);
@@ -103,7 +137,8 @@ export async function pruneEmptyCommentDirs(commentsDir, startDir) {
 
 export async function readCommentsForPath(projectPath, relPath) {
   const canonicalPath = await getCommentFilePath(projectPath, relPath);
-  const legacyPath = await getLegacyCommentFilePath(projectPath, relPath);
+  const legacyNestedPath = await getLegacyNestedCommentFilePath(projectPath, relPath);
+  const legacyFlatPath = await getLegacyFlatCommentFilePath(projectPath, relPath);
 
   try {
     const raw = await fs.readFile(canonicalPath, 'utf8');
@@ -112,22 +147,33 @@ export async function readCommentsForPath(projectPath, relPath) {
       exists: true,
       isLegacy: false,
       canonicalPath,
-      legacyPath,
+      legacyPath: legacyFlatPath,
     };
   } catch (err) {
     if (err?.code !== 'ENOENT') throw err;
   }
 
-  if (legacyPath) {
+  if (legacyNestedPath && (await fileExists(legacyNestedPath))) {
+    const raw = await fs.readFile(legacyNestedPath, 'utf8');
+    return {
+      comments: safeJsonParse(raw),
+      exists: true,
+      isLegacy: true,
+      canonicalPath,
+      legacyPath: legacyNestedPath,
+    };
+  }
+
+  if (legacyFlatPath) {
     try {
-      const raw = await fs.readFile(legacyPath, 'utf8');
+      const raw = await fs.readFile(legacyFlatPath, 'utf8');
       if (await isLegacyCommentKeyAmbiguous(projectPath, relPath)) {
         return {
           comments: null,
           exists: false,
           isLegacy: false,
           canonicalPath,
-          legacyPath,
+          legacyPath: legacyFlatPath,
         };
       }
       return {
@@ -135,7 +181,7 @@ export async function readCommentsForPath(projectPath, relPath) {
         exists: true,
         isLegacy: true,
         canonicalPath,
-        legacyPath,
+        legacyPath: legacyFlatPath,
       };
     } catch (err) {
       if (err?.code !== 'ENOENT') throw err;
@@ -147,20 +193,27 @@ export async function readCommentsForPath(projectPath, relPath) {
     exists: false,
     isLegacy: false,
     canonicalPath,
-    legacyPath,
+    legacyPath: legacyFlatPath,
   };
 }
 
 export async function writeCommentsForPath(projectPath, relPath, comments) {
+  const commentsDir = await getCommentsDir(projectPath);
   const canonicalPath = await getCommentFilePath(projectPath, relPath);
-  const legacyPath = await getLegacyCommentFilePath(projectPath, relPath);
+  const legacyNestedPath = await getLegacyNestedCommentFilePath(projectPath, relPath);
+  const legacyFlatPath = await getLegacyFlatCommentFilePath(projectPath, relPath);
 
   await fs.mkdir(path.dirname(canonicalPath), { recursive: true });
   await fs.writeFile(canonicalPath, JSON.stringify(comments, null, 2), 'utf8');
 
-  if (legacyPath && (await pathExists(legacyPath))) {
+  if (legacyNestedPath && (await fileExists(legacyNestedPath))) {
+    await fs.rm(legacyNestedPath, { force: true }).catch(() => {});
+    await pruneEmptyCommentDirs(commentsDir, path.dirname(legacyNestedPath));
+  }
+
+  if (legacyFlatPath && (await fileExists(legacyFlatPath))) {
     if (!(await isLegacyCommentKeyAmbiguous(projectPath, relPath))) {
-      await fs.rm(legacyPath, { force: true }).catch(() => {});
+      await fs.rm(legacyFlatPath, { force: true }).catch(() => {});
     }
   }
 
@@ -172,7 +225,7 @@ export async function moveCommentsForPath(projectPath, oldRelPath, newRelPath) {
   const oldCanonical = await getCommentFilePath(projectPath, oldRelPath);
   const newCanonical = await getCommentFilePath(projectPath, newRelPath);
 
-  if (await pathExists(oldCanonical)) {
+  if (await fileExists(oldCanonical)) {
     if (oldCanonical !== newCanonical) {
       await fs.mkdir(path.dirname(newCanonical), { recursive: true });
       await fs.rename(oldCanonical, newCanonical);
@@ -182,13 +235,21 @@ export async function moveCommentsForPath(projectPath, oldRelPath, newRelPath) {
     return { moved: false, from: oldCanonical, to: newCanonical, wasLegacy: false };
   }
 
-  const oldLegacy = await getLegacyCommentFilePath(projectPath, oldRelPath);
-  if (oldLegacy && (await pathExists(oldLegacy))) {
+  const oldLegacyNested = await getLegacyNestedCommentFilePath(projectPath, oldRelPath);
+  if (oldLegacyNested && (await fileExists(oldLegacyNested))) {
+    await fs.mkdir(path.dirname(newCanonical), { recursive: true });
+    await fs.rename(oldLegacyNested, newCanonical);
+    await pruneEmptyCommentDirs(commentsDir, path.dirname(oldLegacyNested));
+    return { moved: true, from: oldLegacyNested, to: newCanonical, wasLegacy: true };
+  }
+
+  const oldLegacyFlat = await getLegacyFlatCommentFilePath(projectPath, oldRelPath);
+  if (oldLegacyFlat && (await fileExists(oldLegacyFlat))) {
     const excluded = new Set([normalizeCommentRelPath(oldRelPath), normalizeCommentRelPath(newRelPath)]);
     if (!(await isLegacyCommentKeyAmbiguous(projectPath, oldRelPath, excluded))) {
       await fs.mkdir(path.dirname(newCanonical), { recursive: true });
-      await fs.rename(oldLegacy, newCanonical);
-      return { moved: true, from: oldLegacy, to: newCanonical, wasLegacy: true };
+      await fs.rename(oldLegacyFlat, newCanonical);
+      return { moved: true, from: oldLegacyFlat, to: newCanonical, wasLegacy: true };
     }
   }
 
@@ -198,15 +259,21 @@ export async function moveCommentsForPath(projectPath, oldRelPath, newRelPath) {
 export async function removeCommentsForPath(projectPath, relPath) {
   const commentsDir = await getCommentsDir(projectPath);
   const canonicalPath = await getCommentFilePath(projectPath, relPath);
-  if (await pathExists(canonicalPath)) {
+  if (await fileExists(canonicalPath)) {
     await fs.rm(canonicalPath, { force: true });
     await pruneEmptyCommentDirs(commentsDir, path.dirname(canonicalPath));
   }
 
-  const legacyPath = await getLegacyCommentFilePath(projectPath, relPath);
-  if (legacyPath && (await pathExists(legacyPath))) {
+  const legacyNestedPath = await getLegacyNestedCommentFilePath(projectPath, relPath);
+  if (legacyNestedPath && (await fileExists(legacyNestedPath))) {
+    await fs.rm(legacyNestedPath, { force: true });
+    await pruneEmptyCommentDirs(commentsDir, path.dirname(legacyNestedPath));
+  }
+
+  const legacyFlatPath = await getLegacyFlatCommentFilePath(projectPath, relPath);
+  if (legacyFlatPath && (await fileExists(legacyFlatPath))) {
     if (!(await isLegacyCommentKeyAmbiguous(projectPath, relPath))) {
-      await fs.rm(legacyPath, { force: true });
+      await fs.rm(legacyFlatPath, { force: true });
     }
   }
 }
@@ -268,89 +335,170 @@ export async function renameCommentsForFolder(projectPath, oldFolderRel, newFold
     return { commentsDir, actions };
   }
 
-  const { norm: oldNorm, segments: oldSegs } = splitValidatedSegments(oldFolderRel);
-  const { norm: newNorm, segments: newSegs } = splitValidatedSegments(newFolderRel);
+  const { norm: oldNorm } = splitValidatedSegments(oldFolderRel);
+  const { norm: newNorm } = splitValidatedSegments(newFolderRel);
   if (oldNorm === newNorm) {
     return { commentsDir, actions };
   }
 
-  const oldDir = await safeJoin(commentsDir, ...oldSegs);
-  const newDir = await safeJoin(commentsDir, ...newSegs);
+  const oldDir = await getCommentFolderPath(projectPath, oldNorm);
+  const newDir = await getCommentFolderPath(projectPath, newNorm);
 
-  let oldDirExists = false;
   try {
-    const stat = await fs.lstat(oldDir);
-    oldDirExists = stat.isDirectory();
+    let oldDirExists = false;
+    try {
+      const stat = await fs.lstat(oldDir);
+      oldDirExists = stat.isDirectory();
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+
+    if (oldDirExists) {
+      const newDirExists = await pathExists(newDir);
+      if (!newDirExists || (await isCaseOnlySameDir(oldDir, newDir))) {
+        await fs.mkdir(path.dirname(newDir), { recursive: true });
+        await fs.rename(oldDir, newDir);
+        actions.push({ from: oldDir, to: newDir });
+      } else {
+        await moveDirectoryTree(oldDir, newDir, actions);
+      }
+      await pruneEmptyCommentDirs(commentsDir, path.dirname(oldDir));
+    }
+
+    // Build exclusion set for unmoved files and count shared legacy flat keys among moved files
+    const excludedSet = new Set();
+    const movedLegacyKeyCounts = new Map();
+    for (const rel of movedRelFiles) {
+      const normNew = normalizeCommentRelPath(rel);
+      if (normNew === newNorm || normNew.startsWith(`${newNorm}/`)) {
+        const normOld = `${oldNorm}${normNew.slice(newNorm.length)}`;
+        excludedSet.add(normNew);
+        excludedSet.add(normOld);
+        if (normNew.startsWith(`${newNorm}/`)) {
+          const flatKey = normOld.replace(/\//g, '__');
+          movedLegacyKeyCounts.set(flatKey, (movedLegacyKeyCounts.get(flatKey) ?? 0) + 1);
+        }
+      }
+    }
+
+    for (const rel of movedRelFiles) {
+      const normNew = normalizeCommentRelPath(rel);
+      if (!normNew.startsWith(`${newNorm}/`)) continue;
+      const normOld = `${oldNorm}${normNew.slice(newNorm.length)}`;
+
+      const canonicalNew = await getCommentFilePath(projectPath, normNew);
+      if (await pathExists(canonicalNew)) continue;
+
+      // Migrate legacy unprefixed nested comment file if present
+      const oldLegacyNested = await getLegacyNestedCommentFilePath(projectPath, normOld);
+      if (oldLegacyNested && (await fileExists(oldLegacyNested))) {
+        await fs.mkdir(path.dirname(canonicalNew), { recursive: true });
+        await fs.rename(oldLegacyNested, canonicalNew);
+        actions.push({ from: oldLegacyNested, to: canonicalNew });
+        await pruneEmptyCommentDirs(commentsDir, path.dirname(oldLegacyNested));
+        continue;
+      }
+
+      // Migrate unambiguous legacy flat comment file if present and not shared by multiple moved artifacts
+      const flatKey = normOld.replace(/\//g, '__');
+      if ((movedLegacyKeyCounts.get(flatKey) ?? 0) > 1) continue;
+
+      const oldLegacyFlat = await getLegacyFlatCommentFilePath(projectPath, normOld);
+      if (!oldLegacyFlat || !(await fileExists(oldLegacyFlat))) continue;
+
+      if (await isLegacyCommentKeyAmbiguous(projectPath, normOld, excludedSet)) continue;
+
+      await fs.mkdir(path.dirname(canonicalNew), { recursive: true });
+      await fs.rename(oldLegacyFlat, canonicalNew);
+      actions.push({ from: oldLegacyFlat, to: canonicalNew });
+    }
+
+    return { commentsDir, actions };
   } catch (err) {
-    if (err?.code !== 'ENOENT') throw err;
-  }
-
-  if (oldDirExists) {
-    const newDirExists = await pathExists(newDir);
-    if (!newDirExists || (await isCaseOnlySameDir(oldDir, newDir))) {
-      await fs.mkdir(path.dirname(newDir), { recursive: true });
-      await fs.rename(oldDir, newDir);
-      actions.push({ from: oldDir, to: newDir });
-    } else {
-      await moveDirectoryTree(oldDir, newDir, actions);
+    // Reverse any completed comment moves before rethrowing so caller state stays consistent
+    if (actions.length > 0) {
+      await rollbackCommentActions(commentsDir, actions);
     }
-    await pruneEmptyCommentDirs(commentsDir, path.dirname(oldDir));
+    throw err;
+  }
+}
+
+export async function stageCommentsRemovalForFolder(projectPath, folderRel, deletedRelFiles = []) {
+  const commentsDir = await getCommentsDir(projectPath);
+  const staged = { commentsDir, entries: [] };
+  if (!(await pathExists(commentsDir))) {
+    return staged;
   }
 
-  // Migrate unambiguous legacy flat comment files belonging strictly to movedRelFiles
-  const excludedSet = new Set();
-  for (const rel of movedRelFiles) {
-    const normNew = normalizeCommentRelPath(rel);
-    if (normNew === newNorm || normNew.startsWith(`${newNorm}/`)) {
-      excludedSet.add(normNew);
-      excludedSet.add(`${oldNorm}${normNew.slice(newNorm.length)}`);
+  const { norm } = splitValidatedSegments(folderRel);
+  try {
+    const folderCommentsDir = await getCommentFolderPath(projectPath, norm);
+    if (await pathExists(folderCommentsDir)) {
+      const stagedDir = path.join(path.dirname(folderCommentsDir), `.deleting-comments-${randomUUID()}`);
+      await fs.rename(folderCommentsDir, stagedDir);
+      staged.entries.push({ originalPath: folderCommentsDir, stagedPath: stagedDir });
+    }
+
+    const excludedSet = new Set(deletedRelFiles.map(normalizeCommentRelPath));
+    excludedSet.add(norm);
+
+    for (const rel of deletedRelFiles) {
+      const normFile = normalizeCommentRelPath(rel);
+      if (!normFile.startsWith(`${norm}/`)) continue;
+
+      const legacyNestedPath = await getLegacyNestedCommentFilePath(projectPath, normFile);
+      if (legacyNestedPath && (await fileExists(legacyNestedPath))) {
+        const stagedNested = path.join(path.dirname(legacyNestedPath), `.deleting-legacy-nested-${randomUUID()}`);
+        await fs.rename(legacyNestedPath, stagedNested);
+        staged.entries.push({ originalPath: legacyNestedPath, stagedPath: stagedNested });
+      }
+
+      const legacyFlatPath = await getLegacyFlatCommentFilePath(projectPath, normFile);
+      if (!legacyFlatPath || !(await fileExists(legacyFlatPath))) continue;
+      if (!(await isLegacyCommentKeyAmbiguous(projectPath, normFile, excludedSet))) {
+        const stagedFlat = path.join(commentsDir, `.deleting-legacy-flat-${randomUUID()}`);
+        await fs.rename(legacyFlatPath, stagedFlat);
+        staged.entries.push({ originalPath: legacyFlatPath, stagedPath: stagedFlat });
+      }
+    }
+
+    return staged;
+  } catch (err) {
+    await restoreStagedCommentsRemoval(staged);
+    throw err;
+  }
+}
+
+export async function restoreStagedCommentsRemoval(staged) {
+  if (!staged?.entries?.length) return;
+  for (let i = staged.entries.length - 1; i >= 0; i--) {
+    const { originalPath, stagedPath } = staged.entries[i];
+    try {
+      if (await pathExists(stagedPath)) {
+        await fs.mkdir(path.dirname(originalPath), { recursive: true });
+        await fs.rename(stagedPath, originalPath);
+      }
+    } catch {
+      // Best-effort rollback
     }
   }
+}
 
-  for (const rel of movedRelFiles) {
-    const normNew = normalizeCommentRelPath(rel);
-    if (!normNew.startsWith(`${newNorm}/`)) continue;
-    const normOld = `${oldNorm}${normNew.slice(newNorm.length)}`;
-
-    const canonicalNew = await getCommentFilePath(projectPath, normNew);
-    if (await pathExists(canonicalNew)) continue;
-
-    const oldLegacy = await getLegacyCommentFilePath(projectPath, normOld);
-    if (!oldLegacy || !(await pathExists(oldLegacy))) continue;
-
-    if (await isLegacyCommentKeyAmbiguous(projectPath, normOld, excludedSet)) continue;
-
-    await fs.mkdir(path.dirname(canonicalNew), { recursive: true });
-    await fs.rename(oldLegacy, canonicalNew);
-    actions.push({ from: oldLegacy, to: canonicalNew });
+export async function commitStagedCommentsRemoval(staged) {
+  if (!staged?.entries?.length) return;
+  for (const { originalPath, stagedPath } of staged.entries) {
+    try {
+      await fs.rm(stagedPath, { recursive: true, force: true });
+      await pruneEmptyCommentDirs(staged.commentsDir, path.dirname(originalPath));
+    } catch (err) {
+      console.warn(`[Comments] Failed post-commit cleanup of ${stagedPath}:`, err?.message || err);
+    }
   }
-
-  return { commentsDir, actions };
 }
 
 export async function removeCommentsForFolder(projectPath, folderRel, deletedRelFiles = []) {
-  const commentsDir = await getCommentsDir(projectPath);
-  if (!(await pathExists(commentsDir))) return;
-
-  const { norm, segments } = splitValidatedSegments(folderRel);
-  const folderCommentsDir = await safeJoin(commentsDir, ...segments);
-  if (await pathExists(folderCommentsDir)) {
-    await fs.rm(folderCommentsDir, { recursive: true, force: true });
-    await pruneEmptyCommentDirs(commentsDir, path.dirname(folderCommentsDir));
-  }
-
-  const excludedSet = new Set(deletedRelFiles.map(normalizeCommentRelPath));
-  excludedSet.add(norm);
-
-  for (const rel of deletedRelFiles) {
-    const normFile = normalizeCommentRelPath(rel);
-    if (!normFile.startsWith(`${norm}/`)) continue;
-    const legacyPath = await getLegacyCommentFilePath(projectPath, normFile);
-    if (!legacyPath || !(await pathExists(legacyPath))) continue;
-    if (!(await isLegacyCommentKeyAmbiguous(projectPath, normFile, excludedSet))) {
-      await fs.rm(legacyPath, { force: true });
-    }
-  }
+  const staged = await stageCommentsRemovalForFolder(projectPath, folderRel, deletedRelFiles);
+  await commitStagedCommentsRemoval(staged);
 }
 
 export { normalizeCommentRelPath, getCommentsDir };
