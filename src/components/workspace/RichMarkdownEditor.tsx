@@ -301,6 +301,7 @@ interface RichMarkdownEditorProps {
   onToggleCommentsPanel?: (show: boolean) => void;
   onOpenFile?: (fileName: string, hash?: string) => void;
   knownFiles?: string[];
+  readOnly?: boolean;
 }
 
 export default function RichMarkdownEditor({
@@ -320,6 +321,7 @@ export default function RichMarkdownEditor({
   onToggleCommentsPanel,
   onOpenFile,
   knownFiles = [],
+  readOnly = false,
 }: RichMarkdownEditorProps) {
   const [selectedCommentId, setSelectedCommentId] = useState<string | null>(null);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
@@ -395,6 +397,7 @@ export default function RichMarkdownEditor({
       }),
     ],
     content: '',
+    editable: !readOnly,
     onCreate({ editor: e }: { editor: Editor }) {
       if (content) {
         (e.commands as any).setContent(content, { emitUpdate: false, contentType: 'markdown' });
@@ -496,6 +499,13 @@ export default function RichMarkdownEditor({
       }
     }
   });
+
+  // Sync read-only state
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) {
+      editor.setEditable(!readOnly, false);
+    }
+  }, [editor, readOnly]);
 
   // Sync ghost-text suggestions
   useEffect(() => {

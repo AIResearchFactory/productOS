@@ -10,6 +10,7 @@ interface UseFileWatcherEventsProps {
     setActiveDocument: React.Dispatch<React.SetStateAction<any | null>>;
     setWorkflows: React.Dispatch<React.SetStateAction<any[]>>;
     setArtifacts: React.Dispatch<React.SetStateAction<any[]>>;
+    setArtifactFolders?: React.Dispatch<React.SetStateAction<string[]>>;
     highlightNewFiles: (projectId: string, files: string[], oldFiles: string[]) => void;
     enabled?: boolean;
 }
@@ -22,6 +23,7 @@ export function useFileWatcherEvents({
     setActiveDocument,
     setWorkflows,
     setArtifacts,
+    setArtifactFolders,
     highlightNewFiles,
     enabled = true
 }: UseFileWatcherEventsProps) {
@@ -86,11 +88,18 @@ export function useFileWatcherEvents({
                         setArtifacts(artifacts);
                     }
                 }).catch(() => {});
+                if (setArtifactFolders) {
+                    appApi.listArtifactFolders(projectId).then(folders => {
+                        if (activeProjectRef.current?.id === projectId && projectGenerationRef.current === generation) {
+                            setArtifactFolders(folders);
+                        }
+                    }).catch(() => {});
+                }
             }
         }, 120000);
 
         return () => clearInterval(interval);
-    }, [enabled, activeProject?.id, setWorkflows, setArtifacts]);
+    }, [enabled, activeProject?.id, setWorkflows, setArtifacts, setArtifactFolders]);
 
     useEffect(() => {
         appApi.setEventStreamEnabled?.(enabled);
@@ -174,6 +183,7 @@ export function useFileWatcherEvents({
                                 const newDocs = files.map(f => ({ id: f, name: f, type: 'document', content: '' }));
                                 setProjects(prev => prev.map(p => p.id === projectId ? { ...p, documents: newDocs } : p));
                                 setActiveProject((prev: any) => prev?.id === projectId ? { ...prev, documents: newDocs } : prev);
+                                window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId } }));
                             }
                         }).catch(console.error);
                     }, 300);
@@ -195,8 +205,16 @@ export function useFileWatcherEvents({
                             appApi.listArtifacts(projectId).then(artifacts => {
                                 if (activeProjectRef.current?.id === projectId && projectGenerationRef.current === generation) {
                                     setArtifacts(artifacts);
+                                    window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId } }));
                                 }
                             }).catch(console.error);
+                            if (setArtifactFolders) {
+                                appApi.listArtifactFolders(projectId).then(folders => {
+                                    if (activeProjectRef.current?.id === projectId && projectGenerationRef.current === generation) {
+                                        setArtifactFolders(folders);
+                                    }
+                                }).catch(console.error);
+                            }
                         }, 300);
                     }
                 }));
@@ -212,8 +230,16 @@ export function useFileWatcherEvents({
                             appApi.listArtifacts(projectId).then(artifacts => {
                                 if (activeProjectRef.current?.id === projectId && projectGenerationRef.current === generation) {
                                     setArtifacts(artifacts);
+                                    window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId } }));
                                 }
                             }).catch(console.error);
+                            if (setArtifactFolders) {
+                                appApi.listArtifactFolders(projectId).then(folders => {
+                                    if (activeProjectRef.current?.id === projectId && projectGenerationRef.current === generation) {
+                                        setArtifactFolders(folders);
+                                    }
+                                }).catch(console.error);
+                            }
                         }, 300);
                     }
                 }));
@@ -235,5 +261,5 @@ export function useFileWatcherEvents({
             if (unlistenWorkflowChanged) unlistenWorkflowChanged();
             if (unlistenArtifactsChanged) unlistenArtifactsChanged();
         };
-    }, [enabled, setProjects, setActiveProject, setActiveDocument, setWorkflows, setArtifacts]);
+    }, [enabled, setProjects, setActiveProject, setActiveDocument, setWorkflows, setArtifacts, setArtifactFolders]);
 }

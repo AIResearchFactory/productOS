@@ -25,7 +25,9 @@ interface MoveFileDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   fileName: string;
+  displayTitle?: string;
   projectName?: string;
+  rootLabel?: string;
   existingFolders: string[];
   onMove: (newFilePath: string) => void | Promise<void>;
   onCreateFolder: (folderPath: string) => Promise<void>;
@@ -35,11 +37,14 @@ export function MoveFileDialog({
   open,
   onOpenChange,
   fileName,
+  displayTitle,
   projectName = 'Product Root',
+  rootLabel,
   existingFolders,
   onMove,
   onCreateFolder,
 }: MoveFileDialogProps) {
+  const effectiveRootLabel = rootLabel || `${projectName} (Root)`;
   const { baseName, currentFolder } = useMemo(() => {
     const clean = fileName.replace(/\/+$/, '');
     const parts = clean.split('/');
@@ -52,6 +57,7 @@ export function MoveFileDialog({
   const [localFolders, setLocalFolders] = useState<string[]>(existingFolders);
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
+  const [folderError, setFolderError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -60,6 +66,7 @@ export function MoveFileDialog({
       setLocalFolders(existingFolders);
       setIsCreatingFolder(false);
       setNewFolderName('');
+      setFolderError(null);
       setIsSubmitting(false);
     }
     // Only reset dialog state when opened or targeting a different file.
@@ -89,6 +96,7 @@ export function MoveFileDialog({
         : cleanInput;
 
     try {
+      setFolderError(null);
       setIsSubmitting(true);
       await onCreateFolder(fullFolderPath);
       setLocalFolders((prev) => Array.from(new Set([...prev, fullFolderPath])));
@@ -96,7 +104,7 @@ export function MoveFileDialog({
       setNewFolderName('');
       setIsCreatingFolder(false);
     } catch (err) {
-      console.error('Failed to create folder from Move dialog:', err);
+      setFolderError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -109,6 +117,8 @@ export function MoveFileDialog({
       setIsSubmitting(true);
       await onMove(destinationPath);
       onOpenChange(false);
+    } catch {
+      // Caller surfaces move error toast; keep dialog open so user can retry or adjust target
     } finally {
       setIsSubmitting(false);
     }
@@ -127,8 +137,8 @@ export function MoveFileDialog({
               <FolderInput className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <DialogTitle className="truncate text-lg font-bold tracking-tight" title={`Move "${baseName}"`}>
-                Move &ldquo;{baseName}&rdquo;
+              <DialogTitle className="truncate text-lg font-bold tracking-tight" title={`Move "${displayTitle || baseName}"`}>
+                Move &ldquo;{displayTitle || baseName}&rdquo;
               </DialogTitle>
               <DialogDescription className="pt-0.5 text-xs text-muted-foreground flex items-center gap-1.5 min-w-0">
                 <span className="shrink-0">Current location:</span>
@@ -141,7 +151,7 @@ export function MoveFileDialog({
                   ) : (
                     <>
                       <Home className="h-3 w-3 text-primary shrink-0" />
-                      <span className="truncate">{projectName} (Root)</span>
+                      <span className="truncate">{effectiveRootLabel}</span>
                     </>
                   )}
                 </span>
@@ -172,44 +182,55 @@ export function MoveFileDialog({
 
           {/* Inline New Folder Creator (Google Drive style) */}
           {isCreatingFolder && (
-            <form
-              onSubmit={handleCreateNewFolder}
-              className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 p-2 animate-in fade-in duration-150"
-            >
-              <FolderPlus className="h-4 w-4 text-primary shrink-0 ml-1" />
-              <Input
-                value={newFolderName}
-                onChange={(e) => setNewFolderName(e.target.value)}
-                placeholder={
-                  selectedFolder
-                    ? `New folder in "${selectedFolder}" (or use / for path)`
-                    : 'New folder name...'
-                }
-                className="h-8 flex-1 rounded-lg border-border bg-background text-xs"
-                autoFocus
-              />
-              <Button
-                type="submit"
-                size="sm"
-                disabled={!newFolderName.trim() || isSubmitting}
-                className="h-8 rounded-lg px-3 text-xs font-semibold"
+            <div className="space-y-1.5 animate-in fade-in duration-150">
+              <form
+                onSubmit={handleCreateNewFolder}
+                className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 p-2"
               >
-                Create
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => {
-                  setIsCreatingFolder(false);
-                  setNewFolderName('');
-                }}
-                className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground"
-                title="Cancel new folder"
-              >
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </form>
+                <FolderPlus className="h-4 w-4 text-primary shrink-0 ml-1" />
+                <Input
+                  value={newFolderName}
+                  onChange={(e) => {
+                    setNewFolderName(e.target.value);
+                    if (folderError) setFolderError(null);
+                  }}
+                  placeholder={
+                    selectedFolder
+                      ? `New folder in "${selectedFolder}" (or use / for path)`
+                      : 'New folder name...'
+                  }
+                  className="h-8 flex-1 rounded-lg border-border bg-background text-xs"
+                  autoFocus
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!newFolderName.trim() || isSubmitting}
+                  className="h-8 rounded-lg px-3 text-xs font-semibold"
+                >
+                  Create
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    setIsCreatingFolder(false);
+                    setNewFolderName('');
+                    setFolderError(null);
+                  }}
+                  className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground"
+                  title="Cancel new folder"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </form>
+              {folderError && (
+                <p role="alert" className="px-1 text-xs text-destructive">
+                  {folderError}
+                </p>
+              )}
+            </div>
           )}
 
           {/* Folder List */}
@@ -228,7 +249,7 @@ export function MoveFileDialog({
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Home className={`h-4 w-4 shrink-0 ${selectedFolder === '' ? 'text-primary' : 'text-muted-foreground'}`} />
-                  <span className="truncate">{projectName} (Root)</span>
+                  <span className="truncate">{effectiveRootLabel}</span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {currentFolder === '' && (

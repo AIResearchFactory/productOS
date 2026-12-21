@@ -33,6 +33,7 @@ import { usePWA } from '@/hooks/usePWA';
 import { trackEvent } from '@/lib/telemetry';
 import { instanceCoordinator, InstanceCoordinationState } from '@/lib/instanceCoordinator';
 import { scrollToAnchor } from '@/lib/projectLinks';
+import { getArtifactDirectory, getArtifactFilePath, normalizeFolderPath } from '@/lib/artifacts';
 
 
 
@@ -164,7 +165,15 @@ export default function Workspace() {
   const [findMode, setFindMode] = useState<'find' | 'replace'>('find');
   const [pendingReplaceData, setPendingReplaceData] = useState<{searchText: string, replaceText: string, matches: any[], fileNames: string[]} | null>(null);
   const activeProjectRef = useRef<WorkspaceProject | null>(null);
+  activeProjectRef.current = activeProject;
   const activeDocumentRef = useRef<Document | null>(null);
+  const [pendingPathTransitions, setPendingPathTransitions] = useState<Array<{
+    id: string;
+    projectId: string;
+    filePath?: string;
+    folderPrefix?: string;
+  }>>([]);
+  const transitionSeqRef = useRef(0);
   const pendingArtifactImportTypeRef = useRef<ArtifactType>('roadmap');
   const artifactImportInputRef = useRef<HTMLInputElement>(null);
   const [showChat, setShowChat] = useState(false);
@@ -172,6 +181,8 @@ export default function Workspace() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
 
   const [openDocuments, setOpenDocuments] = useState<Document[]>([]);
+  const openDocumentsRef = useRef<Document[]>([]);
+  openDocumentsRef.current = openDocuments;
   const [activeDocument, setActiveDocument] = useState<Document | null>(null);
   const [isShuttingDown, setIsShuttingDown] = useState(false);
   const [coordinationState, setCoordinationState] = useState<InstanceCoordinationState>(() => instanceCoordinator.getState());
@@ -209,6 +220,7 @@ export default function Workspace() {
   useEffect(() => { activeProjectRef.current = activeProject; }, [activeProject]);
   useEffect(() => { activeDocumentRef.current = activeDocument; }, [activeDocument]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [artifactFolders, setArtifactFolders] = useState<string[]>([]);
   const [activeArtifactId, setActiveArtifactId] = useState<string | undefined>();
   const [isAgentRunning, setIsAgentRunning] = useState(false);
   const [isLoadingProjectFiles, setIsLoadingProjectFiles] = useState(false);
@@ -355,8 +367,23 @@ export default function Workspace() {
           }
         });
 
+      const artifactFoldersPromise = appApi.listArtifactFolders(projectId)
+        .then((folders) => {
+          if (!cancelled && activeProjectRef.current?.id === projectId) {
+            setArtifactFolders(folders);
+          }
+          return folders;
+        })
+        .catch((err) => {
+          console.error('Failed to load artifact folders:', err);
+          if (!cancelled && activeProjectRef.current?.id === projectId) {
+            setArtifactFolders([]);
+          }
+          return [] as string[];
+        });
+
       try {
-        const [filesRes, artifactsRes] = await Promise.allSettled([filesPromise, artifactsPromise, workflowsPromise]);
+        const [filesRes, artifactsRes] = await Promise.allSettled([filesPromise, artifactsPromise, workflowsPromise, artifactFoldersPromise]);
 
         if (cancelled || activeProjectRef.current?.id !== projectId) return;
 
@@ -398,45 +425,11 @@ export default function Workspace() {
                 if (foundDoc) return foundDoc;
                 
                 const matchingArt = projectArtifacts.find(a => {
-                  const getArtifactDirectory = (t: string): string => {
-                    switch (t) {
-                      case 'roadmap': return 'roadmaps';
-                      case 'product_vision': return 'product-visions';
-                      case 'one_pager': return 'one-pagers';
-                      case 'prd': return 'prds';
-                      case 'initiative': return 'initiatives';
-                      case 'competitive_research': return 'competitive-research';
-                      case 'user_story': return 'user-stories';
-                      case 'insight': return 'insights';
-                      case 'presentation': return 'presentations';
-                      case 'pr_faq': return 'pr-faqs';
-                      default: return 'artifacts';
-                    }
-                  };
-                  const artFileName = a.id.includes('/') && a.id.endsWith('.md')
-                    ? a.id
-                    : `${getArtifactDirectory(a.artifactType)}/${a.id}.md`;
+                  const artFileName = getArtifactFilePath(a);
                   return artFileName === id || a.id === id;
                 });
                 if (matchingArt) {
-                  const getArtifactDirectory = (t: string): string => {
-                    switch (t) {
-                      case 'roadmap': return 'roadmaps';
-                      case 'product_vision': return 'product-visions';
-                      case 'one_pager': return 'one-pagers';
-                      case 'prd': return 'prds';
-                      case 'initiative': return 'initiatives';
-                      case 'competitive_research': return 'competitive-research';
-                      case 'user_story': return 'user-stories';
-                      case 'insight': return 'insights';
-                      case 'presentation': return 'presentations';
-                      case 'pr_faq': return 'pr-faqs';
-                      default: return 'artifacts';
-                    }
-                  };
-                  const artFileName = matchingArt.id.includes('/') && matchingArt.id.endsWith('.md')
-                    ? matchingArt.id
-                    : `${getArtifactDirectory(matchingArt.artifactType)}/${matchingArt.id}.md`;
+                  const artFileName = getArtifactFilePath(matchingArt);
                   return {
                     id: artFileName,
                     name: artFileName,
@@ -537,6 +530,7 @@ export default function Workspace() {
   const [showImportSkillDialog, setShowImportSkillDialog] = useState(false);
   const [showCreateArtifactDialog, setShowCreateArtifactDialog] = useState(false);
   const [selectedArtifactTypeToCreate, setSelectedArtifactTypeToCreate] = useState<ArtifactType>('roadmap');
+  const [selectedArtifactSubfolderToCreate, setSelectedArtifactSubfolderToCreate] = useState<string>('');
   const [recentlyChangedFiles, setRecentlyChangedFiles] = useState<Set<string>>(new Set());
   const [globalSettings, setGlobalSettings] = useState<any>(null);
   const [showWorkflowBuilder, setShowWorkflowBuilder] = useState(false);
@@ -689,9 +683,11 @@ export default function Workspace() {
   };
 
   const handleProjectSelect = async (project: WorkspaceProject) => {
+    activeProjectRef.current = project;
     setShowProductPanel(false);
     setActiveProject(project);
     setActiveWorkflow(null);
+    setArtifactFolders([]);
 
     // Always open product home immediately when switching products to ensure a clear context.
     const productHomeDocument = getProductHomeDocument(project);
@@ -706,41 +702,207 @@ export default function Workspace() {
     }
   };
 
-  const handleArtifactsRefresh = async () => {
-    if (!activeProject) return;
+  const handleArtifactsRefresh = async (targetProjectId?: string) => {
+    const projectId = targetProjectId || activeProjectRef.current?.id;
+    if (!projectId) return;
     try {
-      const projectArtifacts = await appApi.listArtifacts(activeProject.id);
+      const [projectArtifacts, folders] = await Promise.all([
+        appApi.listArtifacts(projectId),
+        appApi.listArtifactFolders(projectId).catch(() => [] as string[]),
+      ]);
+      if (activeProjectRef.current?.id !== projectId) return;
       setArtifacts(projectArtifacts);
-      
-      if (activeDocument) {
+      setArtifactFolders(folders);
+
+      const getConfidence = (docId: string) => {
         const matchingArt = projectArtifacts.find(a => {
-          const getArtifactDirectory = (t: string): string => {
-            switch (t) {
-              case 'roadmap': return 'roadmaps';
-              case 'product_vision': return 'product-visions';
-              case 'one_pager': return 'one-pagers';
-              case 'prd': return 'prds';
-              case 'initiative': return 'initiatives';
-              case 'competitive_research': return 'competitive-research';
-              case 'user_story': return 'user-stories';
-              case 'insight': return 'insights';
-              case 'presentation': return 'presentations';
-              case 'pr_faq': return 'pr-faqs';
-              default: return 'artifacts';
-            }
-          };
-          const artFileName = a.id.includes('/') && a.id.endsWith('.md')
-            ? a.id
-            : `${getArtifactDirectory(a.artifactType)}/${a.id}.md`;
-          return artFileName === activeDocument.id || a.id === activeDocument.id;
+          const artFileName = getArtifactFilePath(a);
+          return artFileName === docId || a.id === docId;
         });
-        if (matchingArt && matchingArt.confidence !== undefined && matchingArt.confidence !== (activeDocument as any).confidence) {
-          setActiveDocument(prev => prev ? { ...prev, confidence: matchingArt.confidence } : null);
-          setOpenDocuments(prev => prev.map(d => d.id === activeDocument.id ? { ...d, confidence: matchingArt.confidence } : d));
-        }
-      }
+        return matchingArt?.confidence;
+      };
+
+      setActiveDocument(prev => {
+        if (!prev) return prev;
+        const confidence = getConfidence(prev.id);
+        return confidence !== undefined && confidence !== (prev as any).confidence
+          ? { ...prev, confidence }
+          : prev;
+      });
+      setOpenDocuments(prev => prev.map(d => {
+        const confidence = getConfidence(d.id);
+        return confidence !== undefined && confidence !== (d as any).confidence
+          ? { ...d, confidence }
+          : d;
+      }));
     } catch (error) {
       console.error('Failed to refresh artifacts:', error);
+    }
+  };
+
+  const beginEditorPathTransition = (target: { projectId: string; filePath?: string; folderPrefix?: string }) => {
+    const lockId = `transition-${++transitionSeqRef.current}`;
+    window.dispatchEvent(new CustomEvent('productos:editor-transition-lock', {
+      detail: { lockId, locked: true, ...target }
+    }));
+    setPendingPathTransitions(prev => [...prev, { id: lockId, ...target }]);
+    return lockId;
+  };
+
+  const endEditorPathTransition = (lockId: string) => {
+    window.dispatchEvent(new CustomEvent('productos:editor-transition-lock', {
+      detail: { lockId, locked: false }
+    }));
+    setPendingPathTransitions(prev => prev.filter(item => item.id !== lockId));
+  };
+
+  const flushOpenEditor = async (target: { projectId?: string; filePath?: string; folderPrefix?: string }) => {
+    const promises: Promise<unknown>[] = [];
+    window.dispatchEvent(new CustomEvent('productos:flush-active-editor', {
+      detail: { ...target, promises }
+    }));
+    if (promises.length > 0) {
+      await Promise.all(promises);
+    }
+  };
+
+  const suppressEditorUnmountFlush = (target: { projectId?: string; filePath?: string; folderPrefix?: string }) => {
+    window.dispatchEvent(new CustomEvent('productos:suppress-editor-flush', {
+      detail: target
+    }));
+  };
+
+  const isActiveDocTransitioning = Boolean(
+    activeProject &&
+    activeDocument &&
+    pendingPathTransitions.some(t =>
+      t.projectId === activeProject.id && (
+        (t.filePath && t.filePath === activeDocument.id) ||
+        (t.folderPrefix && activeDocument.id.startsWith(t.folderPrefix))
+      )
+    )
+  );
+
+  const handleMoveArtifact = async (artifact: Artifact, targetSubfolder: string) => {
+    const originatingProjectId = artifact.projectId;
+    const oldPath = getArtifactFilePath(artifact);
+    const lockId = beginEditorPathTransition({ projectId: originatingProjectId, filePath: oldPath });
+    try {
+      await flushOpenEditor({ projectId: originatingProjectId, filePath: oldPath });
+      const moved = await appApi.moveArtifact(originatingProjectId, artifact.id, targetSubfolder);
+      const newPath = getArtifactFilePath(moved);
+      if (activeProjectRef.current?.id === originatingProjectId) {
+        suppressEditorUnmountFlush({ projectId: originatingProjectId, filePath: oldPath });
+
+        setOpenDocuments(prev => prev.map(doc =>
+          (doc.id === oldPath || doc.id === artifact.id)
+            ? { ...doc, id: newPath, name: newPath }
+            : doc
+        ));
+        setActiveDocument(prev =>
+          prev && (prev.id === oldPath || prev.id === artifact.id)
+            ? { ...prev, id: newPath, name: newPath }
+            : prev
+        );
+        setActiveArtifactId(prev =>
+          (prev === artifact.id || prev === oldPath) ? moved.id : prev
+        );
+
+        await handleArtifactsRefresh(originatingProjectId);
+        window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: originatingProjectId } }));
+      }
+      toast({
+        title: 'Artifact Moved',
+        description: targetSubfolder ? `Moved "${moved.title}" to ${targetSubfolder}` : `Moved "${moved.title}" to category root`,
+      });
+    } catch (error) {
+      toast({
+        title: 'Move Failed',
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+      });
+      throw error;
+    } finally {
+      endEditorPathTransition(lockId);
+    }
+  };
+
+  const handleRenameArtifactFolder = async (oldPath: string, newPath: string) => {
+    const originatingProjectId = activeProjectRef.current?.id;
+    if (!originatingProjectId) return;
+    const oldNorm = normalizeFolderPath(oldPath);
+    const newNorm = normalizeFolderPath(newPath);
+    const lockId = beginEditorPathTransition({ projectId: originatingProjectId, folderPrefix: `${oldNorm}/` });
+    try {
+      await flushOpenEditor({ projectId: originatingProjectId, folderPrefix: `${oldNorm}/` });
+      const renameResult = await appApi.renameFolder(originatingProjectId, oldNorm, newNorm);
+      const canonicalNewPath = (renameResult && typeof renameResult === 'object' && 'new_path' in renameResult && renameResult.new_path)
+        ? normalizeFolderPath(renameResult.new_path)
+        : newNorm;
+      if (activeProjectRef.current?.id === originatingProjectId) {
+        suppressEditorUnmountFlush({ projectId: originatingProjectId, folderPrefix: `${oldNorm}/` });
+        const rewritePath = (p: string) =>
+          p.startsWith(`${oldNorm}/`) ? `${canonicalNewPath}${p.slice(oldNorm.length)}` : p;
+
+        setOpenDocuments(prev => prev.map(doc =>
+          doc.id.startsWith(`${oldNorm}/`)
+            ? { ...doc, id: rewritePath(doc.id), name: rewritePath(doc.name) }
+            : doc
+        ));
+        setActiveDocument(prev =>
+          prev && prev.id.startsWith(`${oldNorm}/`)
+            ? { ...prev, id: rewritePath(prev.id), name: rewritePath(prev.name) }
+            : prev
+        );
+        setActiveArtifactId(prev =>
+          prev && prev.startsWith(`${oldNorm}/`) ? rewritePath(prev) : prev
+        );
+
+        await handleArtifactsRefresh(originatingProjectId);
+        window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: originatingProjectId } }));
+      }
+      toast({ title: 'Folder Renamed', description: `Renamed folder to "${canonicalNewPath}"` });
+    } catch (error) {
+      toast({
+        title: 'Rename Failed',
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+      });
+      throw error;
+    } finally {
+      endEditorPathTransition(lockId);
+    }
+  };
+
+  const handleDeleteArtifactFolder = async (folderPath: string) => {
+    const originatingProject = activeProjectRef.current;
+    if (!originatingProject) return;
+    const originatingProjectId = originatingProject.id;
+    const folderNorm = normalizeFolderPath(folderPath);
+    try {
+      await appApi.deleteFolder(originatingProjectId, folderNorm);
+      if (activeProjectRef.current?.id === originatingProjectId) {
+        suppressEditorUnmountFlush({ projectId: originatingProjectId, folderPrefix: `${folderNorm}/` });
+        const homeDoc = getProductHomeDocument(originatingProject);
+        let fallbackDoc: Document = homeDoc;
+        setOpenDocuments(prev => {
+          const remainingDocs = prev.filter(doc => !doc.id.startsWith(`${folderNorm}/`));
+          fallbackDoc = remainingDocs[remainingDocs.length - 1] || homeDoc;
+          return remainingDocs.length === 0 ? [homeDoc] : remainingDocs;
+        });
+        setActiveDocument(prev => (prev?.id.startsWith(`${folderNorm}/`) ? fallbackDoc : prev));
+        setActiveArtifactId(prev => (prev?.startsWith(`${folderNorm}/`) ? undefined : prev));
+
+        await handleArtifactsRefresh(originatingProjectId);
+        window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: originatingProjectId } }));
+      }
+      toast({ title: 'Folder Deleted', description: `Deleted folder "${folderNorm}"` });
+    } catch (error) {
+      toast({
+        title: 'Delete Failed',
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+      });
     }
   };
 
@@ -988,19 +1150,25 @@ export default function Workspace() {
   };
 
   const handleDocumentClose = (docId: string) => {
-    const docToClose = openDocuments.find(d => d.id === docId);
+    const docToClose = openDocumentsRef.current.find(d => d.id === docId);
     const isUserDocument = docToClose && ['document', 'chat', 'skill', 'artifact'].includes(docToClose.type);
     if (isUserDocument) {
       telemetryApi.track('file.closed');
     }
 
-    const newDocs = openDocuments.filter(d => d.id !== docId);
-    setOpenDocuments(newDocs);
-    if (activeDocument?.id === docId && newDocs.length > 0) {
-      setActiveDocument(newDocs[newDocs.length - 1]);
-    } else if (newDocs.length === 0) {
-      setActiveDocument(null);
-    }
+    let nextFallback: Document | null = null;
+    setOpenDocuments(prev => {
+      const remaining = prev.filter(d => d.id !== docId);
+      openDocumentsRef.current = remaining;
+      nextFallback = remaining.length > 0 ? remaining[remaining.length - 1] : null;
+      return remaining;
+    });
+    setActiveDocument(prev => {
+      if (prev?.id !== docId) return prev;
+      if (nextFallback !== null) return nextFallback;
+      const remaining = openDocumentsRef.current.filter(d => d.id !== docId);
+      return remaining.length > 0 ? remaining[remaining.length - 1] : null;
+    });
   };
 
   const handleNewProject = () => {
@@ -1464,41 +1632,45 @@ export default function Workspace() {
   };
 
   const handleRenameFile = async (projectId: string, fileId: string, newName: string) => {
+    if (fileId === newName) return;
+    const lockId = beginEditorPathTransition({ projectId, filePath: fileId });
     try {
-      if (fileId === newName) return;
-
+      await flushOpenEditor({ projectId, filePath: fileId });
       await appApi.renameFile(projectId, fileId, newName);
+      if (activeProjectRef.current?.id === projectId) {
+        suppressEditorUnmountFlush({ projectId, filePath: fileId });
 
-      // Update open documents if the renamed file is open
-      setOpenDocuments(prev => prev.map(doc => {
-        if (doc.id === fileId) {
-          return { ...doc, id: newName, name: newName };
-        }
-        return doc;
-      }));
+        // Update open documents if the renamed file is open
+        setOpenDocuments(prev => prev.map(doc => {
+          if (doc.id === fileId) {
+            return { ...doc, id: newName, name: newName };
+          }
+          return doc;
+        }));
 
-      // Update active document if it's the one being renamed
-      if (activeDocument?.id === fileId) {
-        setActiveDocument(prev => prev ? { ...prev, id: newName, name: newName } : prev);
+        // Update active document if it's the one being renamed
+        setActiveDocument(prev => prev && prev.id === fileId ? { ...prev, id: newName, name: newName } : prev);
       }
 
       // Refresh project files and artifacts to update sidebar correctly
-      if (activeProject && activeProject.id === projectId) {
+      if (activeProjectRef.current?.id === projectId) {
         const [files, updatedArtifacts] = await Promise.all([
           appApi.getProjectFiles(projectId, 'mtime'),
           appApi.listArtifacts(projectId)
         ]);
-        
+        if (activeProjectRef.current?.id !== projectId) return;
+
         const updatedDocs = files.map((f: string) => ({
           id: f,
           name: f,
           type: f.startsWith('chat-') ? 'chat' : 'document',
           content: ''
         }));
-        
+
         setArtifacts(updatedArtifacts);
-        setActiveProject(prev => prev ? { ...prev, documents: updatedDocs } : null);
+        setActiveProject(prev => prev?.id === projectId ? { ...prev, documents: updatedDocs } : prev);
         setProjects(prev => prev.map(p => p.id === projectId ? { ...p, documents: updatedDocs } : p));
+        window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId } }));
       } else {
         // If it's not the active project, still update the projects list if we can
         const updatedProjectList = await appApi.getAllProjects();
@@ -1519,6 +1691,8 @@ export default function Workspace() {
         description: error instanceof Error ? error.message : String(error),
         variant: 'destructive'
       });
+    } finally {
+      endEditorPathTransition(lockId);
     }
   };
 
@@ -2503,7 +2677,7 @@ export default function Workspace() {
   // Composition Hooks for Logic domains
   useFileWatcherEvents({
     activeProject, activeDocument, setProjects, setActiveProject, setActiveDocument,
-    setWorkflows, setArtifacts, highlightNewFiles,
+    setWorkflows, setArtifacts, setArtifactFolders, highlightNewFiles,
     enabled: coordinationState.isPrimary
   });
 
@@ -2529,9 +2703,15 @@ export default function Workspace() {
             loadedProjectIdsRef.current.add(activeProject.id);
             setProjects(prev => prev.map((p: WorkspaceProject) => p.id === activeProject.id ? { ...p, documents: docs } : p));
             setActiveProject(prev => prev?.id === activeProject.id ? { ...prev, documents: docs } : prev);
-            const [w, a] = await Promise.all([appApi.getProjectWorkflows(activeProject.id), appApi.listArtifacts(activeProject.id)]);
+            const [w, a, folders] = await Promise.all([
+              appApi.getProjectWorkflows(activeProject.id),
+              appApi.listArtifacts(activeProject.id),
+              appApi.listArtifactFolders(activeProject.id).catch(() => [] as string[]),
+            ]);
             setWorkflows(w);
             setArtifacts(a);
+            setArtifactFolders(folders);
+            window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: activeProject.id } }));
         } catch (e) {
             console.error('Refresh fallback failed:', e);
         }
@@ -2644,6 +2824,7 @@ export default function Workspace() {
               isFlyoutOpen={isSidebarOpen}
               onFlyoutOpenChange={setIsSidebarOpen}
               artifacts={artifacts}
+              artifactFolders={artifactFolders}
               activeArtifactId={activeArtifactId}
               recentlyChangedFiles={recentlyChangedFiles}
               isLoadingFiles={isLoadingProjectFiles}
@@ -2680,35 +2861,28 @@ export default function Workspace() {
               isInstallable={isInstallable}
               onInstall={install}
               onDeleteArtifact={async (artifact: Artifact) => {
+                const originatingProjectId = artifact.projectId;
                 try {
-                  await appApi.deleteArtifact(artifact.projectId, artifact.id, artifact.artifactType);
-                  setArtifacts(prev => prev.filter(a => a.id !== artifact.id));
-                  if (activeArtifactId === artifact.id) setActiveArtifactId(undefined);
+                  const artPath = getArtifactFilePath(artifact);
+                  await appApi.deleteArtifact(originatingProjectId, artifact.id, artifact.artifactType);
+                  if (activeProjectRef.current?.id === originatingProjectId) {
+                    suppressEditorUnmountFlush({ projectId: originatingProjectId, filePath: artPath });
+                    setArtifacts(prev => prev.filter(a => a.id !== artifact.id));
+                    handleDocumentClose(artPath);
+                    setActiveArtifactId(prev => (prev === artifact.id || prev === artPath) ? undefined : prev);
+                    window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: originatingProjectId } }));
+                  }
                   toast({ title: 'Deleted', description: `Artifact "${artifact.title}" deleted` });
                 } catch (error) {
                   toast({ title: 'Error', description: String(error), variant: 'destructive' });
                 }
               }}
+              onMoveArtifact={handleMoveArtifact}
+              onRenameArtifactFolder={handleRenameArtifactFolder}
+              onDeleteArtifactFolder={handleDeleteArtifactFolder}
               onArtifactSelect={(artifact: Artifact) => {
                 setActiveArtifactId(artifact.id);
-                const getArtifactDirectory = (type: ArtifactType): string => {
-                  switch (type) {
-                    case 'roadmap': return 'roadmaps';
-                    case 'product_vision': return 'product-visions';
-                    case 'one_pager': return 'one-pagers';
-                    case 'prd': return 'prds';
-                    case 'initiative': return 'initiatives';
-                    case 'competitive_research': return 'competitive-research';
-                    case 'user_story': return 'user-stories';
-                    case 'insight': return 'insights';
-                    case 'presentation': return 'presentations';
-                    case 'pr_faq': return 'pr-faqs';
-                    default: return 'artifacts';
-                  }
-                };
-                const fileName = artifact.id.includes('/') && artifact.id.endsWith('.md')
-                  ? artifact.id
-                  : `${getArtifactDirectory(artifact.artifactType)}/${artifact.id}.md`;
+                const fileName = getArtifactFilePath(artifact);
                 const doc: Document = {
                   id: fileName,
                   name: fileName,
@@ -2718,12 +2892,13 @@ export default function Workspace() {
                 };
                 handleDocumentOpen(doc);
               }}
-              onCreateArtifact={async (artifactType: ArtifactType) => {
+              onCreateArtifact={async (artifactType: ArtifactType, subfolder = '') => {
                 if (!activeProject) {
                   toast({ title: 'No Product Selected', description: 'Please select a product first.', variant: 'destructive' });
                   return;
                 }
                 setSelectedArtifactTypeToCreate(artifactType);
+                setSelectedArtifactSubfolderToCreate(subfolder);
                 setShowCreateArtifactDialog(true);
               }}
               onImportArtifact={async (artifactType: ArtifactType) => {
@@ -2742,22 +2917,7 @@ export default function Workspace() {
                   setArtifacts(prev => [...prev, artifact]);
                   setActiveArtifactId(artifact.id);
 
-                  const getArtifactDirectory = (type: ArtifactType): string => {
-                    switch (type) {
-                      case 'roadmap': return 'roadmaps';
-                      case 'product_vision': return 'product-visions';
-                      case 'one_pager': return 'one-pagers';
-                      case 'prd': return 'prds';
-                      case 'initiative': return 'initiatives';
-                      case 'competitive_research': return 'competitive-research';
-                      case 'user_story': return 'user-stories';
-                      case 'insight': return 'insights';
-                      case 'presentation': return 'presentations';
-                      case 'pr_faq': return 'pr-faqs';
-                      default: return 'artifacts';
-                    }
-                  };
-                  const fileName = `${getArtifactDirectory(artifact.artifactType)}/${artifact.id}.md`;
+                  const fileName = getArtifactFilePath(artifact);
                   const doc: Document = {
                     id: fileName,
                     name: fileName,
@@ -2822,6 +2982,7 @@ export default function Workspace() {
             onInstallPandoc={handleInstallPandoc}
             enableAiAutocomplete={globalSettings?.enableAiAutocomplete}
             onSendPrompt={handleSendPrompt}
+            isActiveDocTransitioning={isActiveDocTransitioning}
           />
         </div>
 
@@ -2875,40 +3036,39 @@ export default function Workspace() {
           open={showCreateArtifactDialog}
           onOpenChange={setShowCreateArtifactDialog}
           artifactType={selectedArtifactTypeToCreate}
-          onSubmit={async (title) => {
-            if (!activeProject) return;
+          initialSubfolder={selectedArtifactSubfolderToCreate}
+          existingFolders={artifactFolders
+            .filter(f => f.startsWith(`${getArtifactDirectory(selectedArtifactTypeToCreate)}/`))
+            .map(f => f.slice(getArtifactDirectory(selectedArtifactTypeToCreate).length + 1))}
+          onSubmit={async (title, subfolder) => {
+            const originatingProjectId = activeProjectRef.current?.id;
+            if (!originatingProjectId) return;
+            const artifactType = selectedArtifactTypeToCreate;
             setShowCreateArtifactDialog(false);
             try {
-              const artifact = await appApi.createArtifact(activeProject.id, selectedArtifactTypeToCreate, title);
-              setArtifacts(prev => [...prev, artifact]);
-              setActiveArtifactId(artifact.id);
-
-              const getArtifactDirectory = (type: ArtifactType): string => {
-                switch (type) {
-                  case 'roadmap': return 'roadmaps';
-                  case 'product_vision': return 'product-visions';
-                  case 'one_pager': return 'one-pagers';
-                  case 'prd': return 'prds';
-                  case 'initiative': return 'initiatives';
-                  case 'competitive_research': return 'competitive-research';
-                  case 'user_story': return 'user-stories';
-                  case 'insight': return 'insights';
-                  case 'presentation': return 'presentations';
-                  case 'pr_faq': return 'pr-faqs';
-                  default: return 'artifacts';
+              const artifact = await appApi.createArtifact(originatingProjectId, artifactType, title, subfolder);
+              if (activeProjectRef.current?.id === originatingProjectId) {
+                setArtifacts(prev => [...prev, artifact]);
+                setActiveArtifactId(artifact.id);
+                if (subfolder) {
+                  const folders = await appApi.listArtifactFolders(originatingProjectId).catch(() => null);
+                  if (folders && activeProjectRef.current?.id === originatingProjectId) {
+                    setArtifactFolders(folders);
+                  }
                 }
-              };
-              const fileName = artifact.id.includes('/') && artifact.id.endsWith('.md')
-                ? artifact.id
-                : `${getArtifactDirectory(artifact.artifactType)}/${artifact.id}.md`;
-              const doc: Document = {
-                id: fileName,
-                name: fileName,
-                type: 'document',
-                content: artifact.content,
-                confidence: artifact.confidence,
-              };
-              handleDocumentOpen(doc);
+                if (activeProjectRef.current?.id === originatingProjectId) {
+                  const fileName = getArtifactFilePath(artifact);
+                  const doc: Document = {
+                    id: fileName,
+                    name: fileName,
+                    type: 'document',
+                    content: artifact.content,
+                    confidence: artifact.confidence,
+                  };
+                  handleDocumentOpen(doc);
+                  window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: originatingProjectId } }));
+                }
+              }
               toast({ title: 'Artifact Created', description: `Created "${title}"` });
             } catch (e: any) {
               console.error(e);

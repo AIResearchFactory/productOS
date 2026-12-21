@@ -298,7 +298,7 @@ export const filesApi = {
         method: 'POST',
         body: JSON.stringify({ project_id: projectId, folder_path: folderPath })
     }),
-    renameFolder: (projectId: string, oldPath: string, newPath: string) => serverFetch<void>('/api/folders/rename', {
+    renameFolder: (projectId: string, oldPath: string, newPath: string) => serverFetch<{ old_path: string; new_path: string } | void>('/api/folders/rename', {
         method: 'POST',
         body: JSON.stringify({ project_id: projectId, old_path: oldPath, new_path: newPath })
     }),
@@ -318,9 +318,14 @@ export const filesApi = {
 
 export const artifactsApi = {
     listArtifacts: (projectId: string, type?: ArtifactType) => serverFetch<Artifact[]>(`/api/artifacts/list?project_id=${encodeURIComponent(projectId)}${type ? `&artifact_type=${encodeURIComponent(type)}` : ''}`, { timeoutMs: 45000 }),
-    createArtifact: (projectId: string, type: ArtifactType, title: string) => serverFetch<Artifact>('/api/artifacts/create', {
+    listArtifactFolders: (projectId: string, type?: ArtifactType) => serverFetch<string[]>(`/api/artifacts/folders?project_id=${encodeURIComponent(projectId)}${type ? `&artifact_type=${encodeURIComponent(type)}` : ''}`),
+    createArtifact: (projectId: string, type: ArtifactType, title: string, subfolder?: string) => serverFetch<Artifact>('/api/artifacts/create', {
         method: 'POST',
-        body: JSON.stringify({ project_id: projectId, artifact_type: type, title })
+        body: JSON.stringify({ project_id: projectId, artifact_type: type, title, ...(subfolder ? { subfolder } : {}) })
+    }),
+    moveArtifact: (projectId: string, artifactId: string, targetFolder: string) => serverFetch<Artifact>('/api/artifacts/move', {
+        method: 'POST',
+        body: JSON.stringify({ project_id: projectId, artifact_id: artifactId, target_folder: targetFolder })
     }),
     getArtifact: (projectId: string, type: ArtifactType, artifactId: string) => serverFetch<Artifact>(`/api/artifacts/get?project_id=${encodeURIComponent(projectId)}&artifact_type=${encodeURIComponent(type)}&artifact_id=${encodeURIComponent(artifactId)}`),
     saveArtifact: (artifact: Artifact) => serverFetch<void>('/api/artifacts/save', {
@@ -330,17 +335,17 @@ export const artifactsApi = {
     deleteArtifact: (projectId: string, type: ArtifactType, artifactId: string) => serverFetch<void>(`/api/artifacts/delete?project_id=${encodeURIComponent(projectId)}&artifact_type=${encodeURIComponent(type)}&artifact_id=${encodeURIComponent(artifactId)}`, {
         method: 'DELETE'
     }),
-    importArtifact: (projectId: string, type: ArtifactType, sourcePath: string) => serverFetch<Artifact>('/api/artifacts/import', {
+    importArtifact: (projectId: string, type: ArtifactType, sourcePath: string, subfolder?: string) => serverFetch<Artifact>('/api/artifacts/import', {
         method: 'POST',
-        body: JSON.stringify({ project_id: projectId, artifact_type: type, source_path: sourcePath })
+        body: JSON.stringify({ project_id: projectId, artifact_type: type, source_path: sourcePath, ...(subfolder ? { subfolder } : {}) })
     }),
     exportArtifact: (projectId: string, artifactId: string, type: ArtifactType, targetPath: string, exportFormat: string) => serverFetch<void>('/api/artifacts/export', {
         method: 'POST',
         body: JSON.stringify({ project_id: projectId, artifact_id: artifactId, artifact_type: type, target_path: targetPath, export_format: exportFormat })
     }),
-    convertFileToArtifact: (projectId: string, fileId: string, artifactType: ArtifactType) => serverFetch<Artifact>('/api/artifacts/convert', {
+    convertFileToArtifact: (projectId: string, fileId: string, artifactType: ArtifactType, subfolder?: string) => serverFetch<Artifact>('/api/artifacts/convert', {
         method: 'POST',
-        body: JSON.stringify({ project_id: projectId, file_id: fileId, artifact_type: artifactType })
+        body: JSON.stringify({ project_id: projectId, file_id: fileId, artifact_type: artifactType, ...(subfolder ? { subfolder } : {}) })
     }),
     updateArtifactMetadata: (projectId: string, artifactType: ArtifactType, artifactId: string, title?: string, confidence?: number) => serverFetch<void>('/api/artifacts/update-metadata', {
         method: 'POST',
