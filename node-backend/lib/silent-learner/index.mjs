@@ -531,11 +531,22 @@ function extractFileReferences(content) {
     refs.add(match[1]);
   }
 
-  // Match file paths like roadmaps/foo.md, prds/q3/bar.md
-  const dirGroup = Object.values(TYPE_DIRS).join('|');
-  const pathPattern = new RegExp(`(?:${dirGroup})\\/(?:[a-zA-Z0-9_\\-.]+\\/)*[a-zA-Z0-9_\\-.]+\\.md`, 'g');
-  while ((match = pathPattern.exec(content)) !== null) {
-    refs.add(match[0]);
+  // Match file paths like roadmaps/foo.md, prds/q3/bar.md using single-pass tokenization
+  const typeDirSet = new Set(Object.values(TYPE_DIRS));
+  const tokenPattern = /[a-zA-Z0-9_\-./]+/g;
+  while ((match = tokenPattern.exec(content)) !== null) {
+    const cleaned = match[0].replace(/\.+$/, '');
+    if (!cleaned || cleaned.startsWith('/') || !cleaned.includes('/') || !cleaned.toLowerCase().endsWith('.md')) {
+      continue;
+    }
+    const segments = cleaned.split('/');
+    if (segments.length < 2 || !typeDirSet.has(segments[0])) {
+      continue;
+    }
+    if (segments.some((seg) => !seg || seg === '.' || seg === '..')) {
+      continue;
+    }
+    refs.add(cleaned);
   }
 
   return Array.from(refs);

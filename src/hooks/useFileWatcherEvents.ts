@@ -183,6 +183,7 @@ export function useFileWatcherEvents({
                                 const newDocs = files.map(f => ({ id: f, name: f, type: 'document', content: '' }));
                                 setProjects(prev => prev.map(p => p.id === projectId ? { ...p, documents: newDocs } : p));
                                 setActiveProject((prev: any) => prev?.id === projectId ? { ...prev, documents: newDocs } : prev);
+                                window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId } }));
                             }
                         }).catch(console.error);
                     }, 300);
@@ -204,6 +205,7 @@ export function useFileWatcherEvents({
                             appApi.listArtifacts(projectId).then(artifacts => {
                                 if (activeProjectRef.current?.id === projectId && projectGenerationRef.current === generation) {
                                     setArtifacts(artifacts);
+                                    window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId } }));
                                 }
                             }).catch(console.error);
                             if (setArtifactFolders) {
@@ -228,6 +230,7 @@ export function useFileWatcherEvents({
                             appApi.listArtifacts(projectId).then(artifacts => {
                                 if (activeProjectRef.current?.id === projectId && projectGenerationRef.current === generation) {
                                     setArtifacts(artifacts);
+                                    window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId } }));
                                 }
                             }).catch(console.error);
                             if (setArtifactFolders) {

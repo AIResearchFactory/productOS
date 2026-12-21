@@ -17,6 +17,7 @@ import { EncryptionService } from '../encryption.mjs';
 import { AIService } from '../ai.mjs';
 import { getGlobalSettingsPath, getSecretsPath } from '../paths.mjs';
 import { safeJsonParse } from '../safe-json.mjs';
+import { withManifestLock } from '../project-lock.mjs';
 
 // Background queue state
 const enrichmentQueue = [];
@@ -257,8 +258,15 @@ export async function enrichDeep(projectId, filePath, sidecar) {
   sidecar.silentLearner.enrichedAt = now;
 
   const sidecarPath = await safeJoin(project.path, getSidecarPath(filePath));
-  await fs.writeFile(sidecarPath, JSON.stringify(sidecar, null, 2), 'utf8');
-  return sidecar;
+  return withManifestLock(projectId, async () => {
+    try {
+      await fs.access(fullFilePath);
+    } catch {
+      return null;
+    }
+    await fs.writeFile(sidecarPath, JSON.stringify(sidecar, null, 2), 'utf8');
+    return sidecar;
+  });
 }
 
 const sidecarScanCache = new Map(); // projectId -> { paths: string[], expires: number }
@@ -299,6 +307,7 @@ async function getProjectSidecarPaths(projectId, projectPath) {
  */
 export async function enrichRelational(projectId, filePath, sidecar) {
   const project = await getProjectById(projectId);
+  const fullFilePath = await safeJoin(project.path, filePath);
   const sidecarPath = await safeJoin(project.path, getSidecarPath(filePath));
 
   // Find all other sidecars in the project
@@ -308,6 +317,8 @@ export async function enrichRelational(projectId, filePath, sidecar) {
 
   const allSidecarPaths = await getProjectSidecarPaths(projectId, project.path);
   const currentJsonPath = path.normalize(sidecarPath);
+
+  const pendingOtherWrites = [];
 
   for (const otherPath of allSidecarPaths) {
     if (path.normalize(otherPath) === currentJsonPath) continue;
@@ -336,12 +347,12 @@ export async function enrichRelational(projectId, filePath, sidecar) {
       if (overlap) {
         sourceRefs.add(otherSidecar.resource);
         
-        // Bidirectional update if missing
+        // Bidirectional update if missing (applied under manifest lock below)
         const otherRefs = new Set(otherSidecar.sourceRefs || []);
         if (!otherRefs.has(filePath)) {
           otherRefs.add(filePath);
           otherSidecar.sourceRefs = Array.from(otherRefs);
-          await fs.writeFile(otherPath, JSON.stringify(otherSidecar, null, 2), 'utf8');
+          pendingOtherWrites.push({ otherPath, otherResource: otherSidecar.resource, otherSidecar });
         }
       }
     } catch {}
@@ -360,8 +371,27 @@ export async function enrichRelational(projectId, filePath, sidecar) {
   sidecar.silentLearner = sl;
   sidecar.updated = new Date().toISOString();
 
-  await fs.writeFile(sidecarPath, JSON.stringify(sidecar, null, 2), 'utf8');
-  return sidecar;
+  return withManifestLock(projectId, async () => {
+    try {
+      await fs.access(fullFilePath);
+    } catch {
+      return null;
+    }
+
+    for (const item of pendingOtherWrites) {
+      try {
+        const otherMdPath = await safeJoin(project.path, item.otherResource);
+        await fs.access(otherMdPath);
+        await fs.access(item.otherPath);
+        await fs.writeFile(item.otherPath, JSON.stringify(item.otherSidecar, null, 2), 'utf8');
+      } catch {
+        // Other artifact was moved or removed while enrichment was running
+      }
+    }
+
+    await fs.writeFile(sidecarPath, JSON.stringify(sidecar, null, 2), 'utf8');
+    return sidecar;
+  });
 }
 
 /**

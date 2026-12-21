@@ -48,7 +48,7 @@ class FileWatcherService {
         persistent: true,
         ignoreInitial: true,
         followSymlinks: false,
-        depth: 5, // Avoid infinite recursion or very deep trees for performance
+        depth: 12, // Watch deeply nested artifact folders while ignored globs exclude heavy dirs
         awaitWriteFinish: {
           stabilityThreshold: 500,
           pollInterval: 100

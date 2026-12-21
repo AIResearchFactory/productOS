@@ -19,7 +19,7 @@ import { getProjectSettings, saveProjectSettings, getProjectArtifactTemplates } 
 import { getContextStatus } from './lib/context-generator.mjs';
 import { clearResearchLog, getResearchLog } from './lib/research-log.mjs';
 import { createSkill, deleteSkill, getSkillById, getSkillsByCategory, getTemplate, importSkill, invalidateSkillsCache, listSkills, renderSkill, saveSkill, updateSkill, validateSkill } from './lib/skills.mjs';
-import { createArtifact, deleteArtifact, exportArtifact, getArtifact, importArtifact, convertFileToArtifact, listArtifacts, listArtifactFolders, moveArtifact, migrateArtifacts, saveArtifact, updateArtifactMetadata, reconcileArtifacts, getSidecarPath, handleFileRename, handleFolderRename, handleFolderDelete, renameProjectFolder, deleteProjectFolder, validateFolderPathInput, isCanonicalArtifactRoot, isArtifactFolder, normalizeArtifactFolder, normalizeRelativePath } from './lib/artifacts.mjs';
+import { createArtifact, deleteArtifact, exportArtifact, getArtifact, importArtifact, convertFileToArtifact, listArtifacts, listArtifactFolders, moveArtifact, migrateArtifacts, saveArtifact, updateArtifactMetadata, reconcileArtifacts, getSidecarPath, handleFileRename, handleFolderRename, handleFolderDelete, renameProjectFolder, deleteProjectFolder, validateFolderPathInput, isSameDirectoryEntry, isCanonicalArtifactRoot, isArtifactFolder, normalizeArtifactFolder, normalizeRelativePath } from './lib/artifacts.mjs';
 import { readCommentsForPath, writeCommentsForPath } from './lib/comments.mjs';
 import { clearWorkflowSchedule, deleteWorkflow, executeWorkflow, getActiveRuns, getWorkflow, getWorkflowHistory, listWorkflows, saveWorkflow, setWorkflowSchedule, stopWorkflowExecution, validateWorkflow } from './lib/workflows.mjs';
 import { AgentOrchestrator } from './lib/orchestrator.mjs';
@@ -592,7 +592,7 @@ async function isDistinctExistingTarget(sourcePath, targetPath) {
   try {
     const targetStat = await fs.lstat(targetPath);
     const sourceStat = await fs.lstat(sourcePath);
-    if (sourceStat.dev === targetStat.dev && sourceStat.ino === targetStat.ino) {
+    if (await isSameDirectoryEntry(sourcePath, targetPath, sourceStat, targetStat)) {
       return false;
     }
     return true;

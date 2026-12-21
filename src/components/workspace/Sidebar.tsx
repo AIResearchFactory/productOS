@@ -28,7 +28,7 @@ import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
 
 import { appApi } from '@/api/app';
 import type { Project, Skill, Workflow, Artifact, ArtifactType } from '@/api/app';
-import { getArtifactDirectory, getArtifactFilePath, isArtifactFilePath, stripArtifactTypePrefix } from '@/lib/artifacts';
+import { getArtifactDirectory, getArtifactFilePath, isArtifactFilePath, normalizeFolderPath, stripArtifactTypePrefix } from '@/lib/artifacts';
 
 interface Document {
   id: string;
@@ -1831,6 +1831,7 @@ export default function Sidebar(props: SidebarProps) {
               } else {
                 await appApi.moveArtifact(activeProject.id, art.id, targetSubfolder);
                 window.dispatchEvent(new CustomEvent('productos:refresh-files'));
+                window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: activeProject.id } }));
               }
               if (targetSubfolder) {
                 expandArtifactFolderAncestors(`${typeDir}/${targetSubfolder}`);
@@ -1854,16 +1855,12 @@ export default function Sidebar(props: SidebarProps) {
           placeholder="e.g., q3-launch, mobile"
           confirmText="Create Folder"
           onConfirm={async (folderName) => {
-            const cleanName = folderName.trim().replace(/^\/+|\/+$/g, '');
+            const cleanName = normalizeFolderPath(folderName);
             if (!cleanName) return;
             const fullPath = `${artifactFolderDialog.parentFolder}/${cleanName}`;
-            try {
-              await appApi.createFolder(activeProject.id, fullPath);
-              expandArtifactFolderAncestors(fullPath);
-              window.dispatchEvent(new CustomEvent('productos:refresh-files'));
-            } catch (err) {
-              console.error('Failed to create artifact folder:', err);
-            }
+            await appApi.createFolder(activeProject.id, fullPath);
+            expandArtifactFolderAncestors(fullPath);
+            window.dispatchEvent(new CustomEvent('productos:refresh-files'));
             setArtifactFolderDialog(null);
           }}
         />
@@ -1878,29 +1875,25 @@ export default function Sidebar(props: SidebarProps) {
           placeholder="e.g., research, courses"
           confirmText="Create Folder"
           onConfirm={async (folderName) => {
-            const cleanName = folderName.trim().replace(/^\/+|\/+$/g, '');
+            const cleanName = normalizeFolderPath(folderName);
             if (!cleanName) return;
             const fullPath = folderDialog.parentFolder
               ? `${folderDialog.parentFolder}/${cleanName}`
               : cleanName;
-            try {
-              await appApi.createFolder(activeProject.id, fullPath);
-              setExpandedFolders(prev => {
-                const next = new Set(prev);
-                let currentPath = '';
-                for (const part of fullPath.split('/')) {
-                  currentPath = currentPath ? `${currentPath}/${part}` : part;
-                  next.add(currentPath);
-                }
-                try {
-                  localStorage.setItem(`productos:folders:${activeProject.id}`, JSON.stringify(Array.from(next)));
-                } catch {}
-                return next;
-              });
-              window.dispatchEvent(new CustomEvent('productos:refresh-files'));
-            } catch (err) {
-              console.error('Failed to create folder:', err);
-            }
+            await appApi.createFolder(activeProject.id, fullPath);
+            setExpandedFolders(prev => {
+              const next = new Set(prev);
+              let currentPath = '';
+              for (const part of fullPath.split('/')) {
+                currentPath = currentPath ? `${currentPath}/${part}` : part;
+                next.add(currentPath);
+              }
+              try {
+                localStorage.setItem(`productos:folders:${activeProject.id}`, JSON.stringify(Array.from(next)));
+              } catch {}
+              return next;
+            });
+            window.dispatchEvent(new CustomEvent('productos:refresh-files'));
             setFolderDialog(null);
           }}
         />
@@ -1919,64 +1912,61 @@ export default function Sidebar(props: SidebarProps) {
                 : 'Update the name and save when you are ready.'
           }
           onConfirm={async (newName) => {
-            const trimmed = newName.trim().replace(/^\/+|\/+$/g, '');
+            const trimmed = normalizeFolderPath(newName);
             if (!trimmed || trimmed === renameDialog.currentName) return;
             if (renameDialog.isFolder && renameDialog.isArtifactFolder && renameDialog.artifactTypeDir) {
               const typePrefix = `${renameDialog.artifactTypeDir}/`;
               const relTarget = trimmed.startsWith(typePrefix)
-                ? trimmed.slice(typePrefix.length).replace(/^\/+|\/+$/g, '')
+                ? normalizeFolderPath(trimmed.slice(typePrefix.length))
                 : trimmed;
               if (!relTarget || relTarget === renameDialog.currentName) return;
               const newFullPath = `${renameDialog.artifactTypeDir}/${relTarget}`;
-              try {
-                if (onRenameArtifactFolder) {
-                  await onRenameArtifactFolder(renameDialog.fileId, newFullPath);
-                } else {
-                  await appApi.renameFolder(renameDialog.projectId, renameDialog.fileId, newFullPath);
-                  window.dispatchEvent(new CustomEvent('productos:refresh-files'));
+              let canonicalNewPath = newFullPath;
+              if (onRenameArtifactFolder) {
+                await onRenameArtifactFolder(renameDialog.fileId, newFullPath);
+              } else {
+                const res = await appApi.renameFolder(renameDialog.projectId, renameDialog.fileId, newFullPath);
+                if (res && typeof res === 'object' && 'new_path' in res && res.new_path) {
+                  canonicalNewPath = normalizeFolderPath(res.new_path);
                 }
-                setExpandedArtifactFolders(prev => {
-                  const next = new Set<string>();
-                  const oldPrefix = renameDialog.fileId;
-                  for (const item of prev) {
-                    if (item === oldPrefix) {
-                      next.add(newFullPath);
-                    } else if (item.startsWith(`${oldPrefix}/`)) {
-                      next.add(`${newFullPath}${item.slice(oldPrefix.length)}`);
-                    } else {
-                      next.add(item);
-                    }
-                  }
-                  try {
-                    localStorage.setItem(`productos:artifact-folders:${renameDialog.projectId}`, JSON.stringify(Array.from(next)));
-                  } catch {}
-                  return next;
-                });
-              } catch (err) {
-                console.error('Failed to rename artifact folder:', err);
-              }
-            } else if (renameDialog.isFolder) {
-              try {
-                await appApi.renameFolder(renameDialog.projectId, renameDialog.fileId, trimmed);
-                setExpandedFolders(prev => {
-                  const next = new Set(prev);
-                  if (next.has(renameDialog.fileId)) {
-                    next.delete(renameDialog.fileId);
-                    next.add(trimmed);
-                  }
-                  return next;
-                });
                 window.dispatchEvent(new CustomEvent('productos:refresh-files'));
-              } catch (err) {
-                console.error('Failed to rename folder:', err);
+                window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: renameDialog.projectId } }));
               }
+              setExpandedArtifactFolders(prev => {
+                const next = new Set<string>();
+                const oldPrefix = renameDialog.fileId;
+                for (const item of prev) {
+                  if (item === oldPrefix) {
+                    next.add(canonicalNewPath);
+                  } else if (item.startsWith(`${oldPrefix}/`)) {
+                    next.add(`${canonicalNewPath}${item.slice(oldPrefix.length)}`);
+                  } else {
+                    next.add(item);
+                  }
+                }
+                try {
+                  localStorage.setItem(`productos:artifact-folders:${renameDialog.projectId}`, JSON.stringify(Array.from(next)));
+                } catch {}
+                return next;
+              });
+            } else if (renameDialog.isFolder) {
+              const res = await appApi.renameFolder(renameDialog.projectId, renameDialog.fileId, trimmed);
+              const canonicalNewPath = (res && typeof res === 'object' && 'new_path' in res && res.new_path)
+                ? normalizeFolderPath(res.new_path)
+                : trimmed;
+              setExpandedFolders(prev => {
+                const next = new Set(prev);
+                if (next.has(renameDialog.fileId)) {
+                  next.delete(renameDialog.fileId);
+                  next.add(canonicalNewPath);
+                }
+                return next;
+              });
+              window.dispatchEvent(new CustomEvent('productos:refresh-files'));
+              window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: renameDialog.projectId } }));
             } else if (renameDialog.artifact && activeProject) {
-              try {
-                await appApi.updateArtifactMetadata(activeProject.id, renameDialog.artifact.artifactType, renameDialog.artifact.id, trimmed);
-                onProjectSelect(activeProject);
-              } catch (err) {
-                console.error('Failed to rename artifact:', err);
-              }
+              await appApi.updateArtifactMetadata(activeProject.id, renameDialog.artifact.artifactType, renameDialog.artifact.id, trimmed);
+              onProjectSelect(activeProject);
             } else if (onRenameFile) {
               onRenameFile(renameDialog.projectId, renameDialog.fileId, trimmed);
             }

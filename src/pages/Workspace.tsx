@@ -33,7 +33,7 @@ import { usePWA } from '@/hooks/usePWA';
 import { trackEvent } from '@/lib/telemetry';
 import { instanceCoordinator, InstanceCoordinationState } from '@/lib/instanceCoordinator';
 import { scrollToAnchor } from '@/lib/projectLinks';
-import { getArtifactDirectory, getArtifactFilePath } from '@/lib/artifacts';
+import { getArtifactDirectory, getArtifactFilePath, normalizeFolderPath } from '@/lib/artifacts';
 
 
 
@@ -807,6 +807,7 @@ export default function Workspace() {
         );
 
         await handleArtifactsRefresh(originatingProjectId);
+        window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: originatingProjectId } }));
       }
       toast({
         title: 'Artifact Moved',
@@ -827,32 +828,38 @@ export default function Workspace() {
   const handleRenameArtifactFolder = async (oldPath: string, newPath: string) => {
     const originatingProjectId = activeProjectRef.current?.id;
     if (!originatingProjectId) return;
-    const lockId = beginEditorPathTransition({ projectId: originatingProjectId, folderPrefix: `${oldPath}/` });
+    const oldNorm = normalizeFolderPath(oldPath);
+    const newNorm = normalizeFolderPath(newPath);
+    const lockId = beginEditorPathTransition({ projectId: originatingProjectId, folderPrefix: `${oldNorm}/` });
     try {
-      await flushOpenEditor({ projectId: originatingProjectId, folderPrefix: `${oldPath}/` });
-      await appApi.renameFolder(originatingProjectId, oldPath, newPath);
+      await flushOpenEditor({ projectId: originatingProjectId, folderPrefix: `${oldNorm}/` });
+      const renameResult = await appApi.renameFolder(originatingProjectId, oldNorm, newNorm);
+      const canonicalNewPath = (renameResult && typeof renameResult === 'object' && 'new_path' in renameResult && renameResult.new_path)
+        ? normalizeFolderPath(renameResult.new_path)
+        : newNorm;
       if (activeProjectRef.current?.id === originatingProjectId) {
-        suppressEditorUnmountFlush({ projectId: originatingProjectId, folderPrefix: `${oldPath}/` });
+        suppressEditorUnmountFlush({ projectId: originatingProjectId, folderPrefix: `${oldNorm}/` });
         const rewritePath = (p: string) =>
-          p.startsWith(`${oldPath}/`) ? `${newPath}${p.slice(oldPath.length)}` : p;
+          p.startsWith(`${oldNorm}/`) ? `${canonicalNewPath}${p.slice(oldNorm.length)}` : p;
 
         setOpenDocuments(prev => prev.map(doc =>
-          doc.id.startsWith(`${oldPath}/`)
+          doc.id.startsWith(`${oldNorm}/`)
             ? { ...doc, id: rewritePath(doc.id), name: rewritePath(doc.name) }
             : doc
         ));
         setActiveDocument(prev =>
-          prev && prev.id.startsWith(`${oldPath}/`)
+          prev && prev.id.startsWith(`${oldNorm}/`)
             ? { ...prev, id: rewritePath(prev.id), name: rewritePath(prev.name) }
             : prev
         );
         setActiveArtifactId(prev =>
-          prev && prev.startsWith(`${oldPath}/`) ? rewritePath(prev) : prev
+          prev && prev.startsWith(`${oldNorm}/`) ? rewritePath(prev) : prev
         );
 
         await handleArtifactsRefresh(originatingProjectId);
+        window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: originatingProjectId } }));
       }
-      toast({ title: 'Folder Renamed', description: `Renamed folder to "${newPath}"` });
+      toast({ title: 'Folder Renamed', description: `Renamed folder to "${canonicalNewPath}"` });
     } catch (error) {
       toast({
         title: 'Rename Failed',
@@ -869,23 +876,25 @@ export default function Workspace() {
     const originatingProject = activeProjectRef.current;
     if (!originatingProject) return;
     const originatingProjectId = originatingProject.id;
+    const folderNorm = normalizeFolderPath(folderPath);
     try {
-      await appApi.deleteFolder(originatingProjectId, folderPath);
+      await appApi.deleteFolder(originatingProjectId, folderNorm);
       if (activeProjectRef.current?.id === originatingProjectId) {
-        suppressEditorUnmountFlush({ projectId: originatingProjectId, folderPrefix: `${folderPath}/` });
+        suppressEditorUnmountFlush({ projectId: originatingProjectId, folderPrefix: `${folderNorm}/` });
         const homeDoc = getProductHomeDocument(originatingProject);
         let fallbackDoc: Document = homeDoc;
         setOpenDocuments(prev => {
-          const remainingDocs = prev.filter(doc => !doc.id.startsWith(`${folderPath}/`));
+          const remainingDocs = prev.filter(doc => !doc.id.startsWith(`${folderNorm}/`));
           fallbackDoc = remainingDocs[remainingDocs.length - 1] || homeDoc;
           return remainingDocs.length === 0 ? [homeDoc] : remainingDocs;
         });
-        setActiveDocument(prev => (prev?.id.startsWith(`${folderPath}/`) ? fallbackDoc : prev));
-        setActiveArtifactId(prev => (prev?.startsWith(`${folderPath}/`) ? undefined : prev));
+        setActiveDocument(prev => (prev?.id.startsWith(`${folderNorm}/`) ? fallbackDoc : prev));
+        setActiveArtifactId(prev => (prev?.startsWith(`${folderNorm}/`) ? undefined : prev));
 
         await handleArtifactsRefresh(originatingProjectId);
+        window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: originatingProjectId } }));
       }
-      toast({ title: 'Folder Deleted', description: `Deleted folder "${folderPath}"` });
+      toast({ title: 'Folder Deleted', description: `Deleted folder "${folderNorm}"` });
     } catch (error) {
       toast({
         title: 'Delete Failed',
@@ -1653,6 +1662,7 @@ export default function Workspace() {
         setArtifacts(updatedArtifacts);
         setActiveProject(prev => prev?.id === projectId ? { ...prev, documents: updatedDocs } : prev);
         setProjects(prev => prev.map(p => p.id === projectId ? { ...p, documents: updatedDocs } : p));
+        window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId } }));
       } else {
         // If it's not the active project, still update the projects list if we can
         const updatedProjectList = await appApi.getAllProjects();
@@ -2693,6 +2703,7 @@ export default function Workspace() {
             setWorkflows(w);
             setArtifacts(a);
             setArtifactFolders(folders);
+            window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: activeProject.id } }));
         } catch (e) {
             console.error('Refresh fallback failed:', e);
         }
@@ -2851,6 +2862,7 @@ export default function Workspace() {
                     setArtifacts(prev => prev.filter(a => a.id !== artifact.id));
                     handleDocumentClose(artPath);
                     setActiveArtifactId(prev => (prev === artifact.id || prev === artPath) ? undefined : prev);
+                    window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: originatingProjectId } }));
                   }
                   toast({ title: 'Deleted', description: `Artifact "${artifact.title}" deleted` });
                 } catch (error) {
@@ -3046,6 +3058,7 @@ export default function Workspace() {
                     confidence: artifact.confidence,
                   };
                   handleDocumentOpen(doc);
+                  window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: originatingProjectId } }));
                 }
               }
               toast({ title: 'Artifact Created', description: `Created "${title}"` });

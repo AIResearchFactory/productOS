@@ -18,11 +18,11 @@ export function classifyFileType(filePath, content = '') {
   const normalizedPath = (filePath || '').toLowerCase().replace(/\\/g, '/');
   const filename = path.basename(normalizedPath);
   
-  // 1. Check path/filename heuristics (highest priority)
-  if (normalizedPath.includes('/prds/') || normalizedPath.startsWith('prds/') || filename.startsWith('prd')) {
+  // 1a. Check canonical directory heuristics first (highest priority)
+  if (normalizedPath.includes('/prds/') || normalizedPath.startsWith('prds/')) {
     return 'prd';
   }
-  if (normalizedPath.includes('/roadmaps/') || normalizedPath.startsWith('roadmaps/') || filename.includes('roadmap')) {
+  if (normalizedPath.includes('/roadmaps/') || normalizedPath.startsWith('roadmaps/')) {
     return 'roadmap';
   }
   if (normalizedPath.includes('/initiatives/') || normalizedPath.startsWith('initiatives/')) {
@@ -31,13 +31,13 @@ export function classifyFileType(filePath, content = '') {
   if (normalizedPath.includes('/user-stories/') || normalizedPath.startsWith('user-stories/')) {
     return 'user-story';
   }
-  if (normalizedPath.includes('/meeting-notes/') || normalizedPath.startsWith('meeting-notes/') || filename.includes('meeting')) {
+  if (normalizedPath.includes('/meeting-notes/') || normalizedPath.startsWith('meeting-notes/')) {
     return 'meeting-notes';
   }
-  if (normalizedPath.includes('/transcripts/') || normalizedPath.startsWith('transcripts/') || filename.includes('transcript')) {
+  if (normalizedPath.includes('/transcripts/') || normalizedPath.startsWith('transcripts/')) {
     return 'transcript';
   }
-  if (normalizedPath.includes('/competitive-research/') || normalizedPath.startsWith('competitive-research/') || filename.includes('competitor') || filename.includes('competitive')) {
+  if (normalizedPath.includes('/competitive-research/') || normalizedPath.startsWith('competitive-research/')) {
     return 'competitive-analysis';
   }
   if (normalizedPath.includes('/insights/') || normalizedPath.startsWith('insights/')) {
@@ -45,6 +45,23 @@ export function classifyFileType(filePath, content = '') {
   }
   if (normalizedPath.includes('/blogs/') || normalizedPath.startsWith('blogs/')) {
     return 'blog';
+  }
+
+  // 1b. Check filename heuristics when no canonical directory matched
+  if (filename.startsWith('prd')) {
+    return 'prd';
+  }
+  if (filename.includes('roadmap')) {
+    return 'roadmap';
+  }
+  if (filename.includes('meeting')) {
+    return 'meeting-notes';
+  }
+  if (filename.includes('transcript')) {
+    return 'transcript';
+  }
+  if (filename.includes('competitor') || filename.includes('competitive')) {
+    return 'competitive-analysis';
   }
 
   // 2. Content pattern heuristics

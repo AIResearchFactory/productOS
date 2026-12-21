@@ -17,12 +17,16 @@ import {
   updateArtifactMetadata,
   listArtifactFolders,
   moveArtifact,
+  saveArtifact,
   convertFileToArtifact,
   importArtifact,
   renameProjectFolder,
   deleteProjectFolder,
+  validateFolderPathInput,
   reconcileArtifacts,
 } from '../../../node-backend/lib/artifacts.mjs';
+import { classifyFileType } from '../../../node-backend/lib/silent-learner/content-classifier.mjs';
+import { enrichDeep, enrichRelational } from '../../../node-backend/lib/silent-learner/enrichment.mjs';
 import {
   getCommentFilePath,
   readCommentsForPath,
@@ -548,4 +552,140 @@ test('Major #3 & #4: folder rename/delete hold manifest lock and roll back on me
   }
   await fs.access(path.join(projectPath, 'prds/q4/spec.md'));
   assert.ok(art.id);
+});
+
+test('Minor #4 & #18: reserved node_modules and leading/trailing segment whitespace rejected consistently', async () => {
+  for (const bad of ['node_modules', '2026/node_modules', 'NODE_MODULES', ' q3', 'q3 ', '2026/ launch', '   ']) {
+    assert.throws(() => normalizeArtifactSubfolder(bad), { statusCode: 400 });
+    assert.strictEqual(validateFolderPathInput(`prds/${bad}`), null);
+    await assert.rejects(() => createArtifact(projectId, 'prd', 'Bad Folder', bad), { statusCode: 400 });
+  }
+  assert.strictEqual(normalizeArtifactSubfolder('2026/launch'), '2026/launch');
+  assert.strictEqual(normalizeArtifactSubfolder('q3 launch'), 'q3 launch');
+  assert.strictEqual(validateFolderPathInput('prds/2026/launch'), 'prds/2026/launch');
+});
+
+test('Minor #5, #6, #7: uppercase .MD operations, multi-root reconstruction, and own-property type filter', async () => {
+  // #5: Uppercase .MD artifact save and delete
+  const upperPath = path.join(projectPath, 'blogs', '2026', 'Draft.MD');
+  await fs.mkdir(path.dirname(upperPath), { recursive: true });
+  await fs.writeFile(upperPath, '# Upper Draft\nOriginal body\n', 'utf8');
+  await reconcileArtifacts(projectId);
+  const upperArt = await getArtifact(projectId, 'blogs/2026/Draft.MD');
+  assert.strictEqual(upperArt.id, 'blogs/2026/Draft.MD');
+  await saveArtifact({ ...upperArt, content: '# Upper Draft\nUpdated body\n' });
+  assert.strictEqual(await fs.readFile(upperPath, 'utf8'), '# Upper Draft\nUpdated body\n');
+  await deleteArtifact(projectId, upperArt.id);
+  await assert.rejects(() => fs.access(upperPath));
+
+  // #6: Manifest reconstruction scans empty blogs/ AND legacy blog/2026/draft.md
+  await fs.mkdir(path.join(projectPath, 'blogs'), { recursive: true });
+  await fs.mkdir(path.join(projectPath, 'blog', '2026'), { recursive: true });
+  await fs.writeFile(path.join(projectPath, 'blog', '2026', 'legacy-draft.md'), '# Legacy Draft\n', 'utf8');
+  await fs.rm(path.join(projectPath, '.metadata', 'artifacts.json'), { force: true });
+  const listAfterRebuild = await listArtifactFolders(projectId);
+  assert.ok(Array.isArray(listAfterRebuild));
+  // Calling reconcile should discover and migrate blog/2026/legacy-draft.md
+  // First verify readManifest reconstruction (via listArtifacts/getArtifact) finds it before migration
+  const recoveredLegacy = await getArtifact(projectId, 'blog/2026/legacy-draft.md');
+  assert.strictEqual(recoveredLegacy.artifactType, 'blog');
+  assert.strictEqual(recoveredLegacy.title, 'Legacy Draft');
+
+  // #7: Inherited property 'constructor' rejected, 'p_r_d' still accepted
+  await assert.rejects(() => listArtifactFolders(projectId, 'constructor'), { statusCode: 400 });
+  await assert.rejects(() => listArtifactFolders(projectId, 'toString'), { statusCode: 400 });
+  assert.ok(Array.isArray(await listArtifactFolders(projectId, 'p_r_d')));
+});
+
+test('Minor #8, #9, #10, #11: missing no-op move, hard-link 409, enrichment lock after move, and move rollback', async (t) => {
+  // #8: Missing source returns 404 even when target subfolder is unchanged
+  const ghost = await createArtifact(projectId, 'blog', 'Ghost Post', 'q1');
+  await fs.rm(path.join(projectPath, ghost.path));
+  await assert.rejects(() => moveArtifact(projectId, ghost.id, 'q1'), { statusCode: 404 });
+
+  // #9: Hard link sharing inode at destination must return 409
+  const orig = await createArtifact(projectId, 'blog', 'Hardlink Post', 'src');
+  const destDir = path.join(projectPath, 'blogs', 'dst');
+  await fs.mkdir(destDir, { recursive: true });
+  await fs.link(path.join(projectPath, orig.path), path.join(destDir, 'hardlink-post.md'));
+  await assert.rejects(() => moveArtifact(projectId, orig.id, 'dst'), { statusCode: 409 });
+
+  // #10: enrichDeep/enrichRelational do not recreate old sidecar after file moved
+  const movedOrig = await moveArtifact(projectId, orig.id, 'moved');
+  const staleSidecar = {
+    id: orig.id,
+    resource: orig.id,
+    path: orig.id,
+    title: 'Hardlink Post',
+    artifactType: 'blog',
+    silentLearner: { relatedConcepts: ['launch'] },
+  };
+  const deepRes = await enrichDeep(projectId, orig.id, staleSidecar).catch(() => null);
+  const relRes = await enrichRelational(projectId, orig.id, staleSidecar);
+  assert.strictEqual(deepRes, null);
+  assert.strictEqual(relRes, null);
+  await assert.rejects(() => fs.access(path.join(projectPath, 'blogs/src/hardlink-post.json')));
+  assert.strictEqual(movedOrig.id, 'blogs/moved/hardlink-post.md');
+
+  // #11: moveArtifact rolls back file/sidecar/comments when manifest is read-only and retry succeeds
+  if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    t.skip('Permission-based read-only test skipped when running as root');
+    return;
+  }
+  const oldComments = await getCommentFilePath(projectPath, movedOrig.id);
+  await fs.mkdir(path.dirname(oldComments), { recursive: true });
+  await fs.writeFile(oldComments, JSON.stringify([{ id: 'c-rb', text: 'rollback me' }]), 'utf8');
+  const manifestPath = path.join(projectPath, '.metadata', 'artifacts.json');
+  await fs.chmod(manifestPath, 0o444);
+  try {
+    await assert.rejects(() => moveArtifact(projectId, movedOrig.id, 'final'));
+  } finally {
+    await fs.chmod(manifestPath, 0o644);
+  }
+  await fs.access(path.join(projectPath, movedOrig.path));
+  await assert.rejects(() => fs.access(path.join(projectPath, 'blogs/final/hardlink-post.md')));
+  assert.strictEqual((await readCommentsForPath(projectPath, movedOrig.id)).comments[0].id, 'c-rb');
+
+  // Retry with original ID succeeds cleanly after write permission restored
+  const retried = await moveArtifact(projectId, movedOrig.id, 'final');
+  assert.strictEqual(retried.id, 'blogs/final/hardlink-post.md');
+  assert.strictEqual((await readCommentsForPath(projectPath, retried.id)).comments[0].id, 'c-rb');
+});
+
+test('Minor #13 & #15: legacy migration sidecar/comment handling and classifier directory priority', async () => {
+  // #13a: Unique legacy file migrates sidecar identity and comments
+  const legacyDir = path.join(projectPath, 'blog', '2026');
+  await fs.mkdir(legacyDir, { recursive: true });
+  await fs.writeFile(path.join(legacyDir, 'migrated.md'), '# Migrated Post\n', 'utf8');
+  await fs.writeFile(
+    path.join(legacyDir, 'migrated.json'),
+    JSON.stringify({ id: 'blog/2026/migrated.md', resource: 'blog/2026/migrated.md', title: 'Migrated Post', artifactType: 'blog' }),
+    'utf8'
+  );
+  await writeCommentsForPath(projectPath, 'blog/2026/migrated.md', [{ id: 'c-mig', text: 'Follow me' }]);
+
+  // #13b: Conflicting legacy file must NOT overwrite distinct canonical sidecar/comments
+  const canonicalDir = path.join(projectPath, 'blogs', '2026');
+  await fs.mkdir(canonicalDir, { recursive: true });
+  await fs.writeFile(path.join(legacyDir, 'conflict.md'), '# Legacy Conflict\n', 'utf8');
+  await fs.writeFile(path.join(legacyDir, 'conflict.json'), JSON.stringify({ id: 'blog/2026/conflict.md', title: 'Legacy Conflict' }), 'utf8');
+  await writeCommentsForPath(projectPath, 'blog/2026/conflict.md', [{ id: 'c-old', text: 'Old comment' }]);
+  await fs.writeFile(path.join(canonicalDir, 'conflict.md'), '# Canonical Winner\n', 'utf8');
+  await fs.writeFile(path.join(canonicalDir, 'conflict.json'), JSON.stringify({ id: 'blogs/2026/conflict.md', resource: 'blogs/2026/conflict.md', title: 'Canonical Winner', artifactType: 'blog' }), 'utf8');
+  await writeCommentsForPath(projectPath, 'blogs/2026/conflict.md', [{ id: 'c-canon', text: 'Keep canonical' }]);
+
+  await reconcileArtifacts(projectId);
+
+  const migratedSidecar = JSON.parse(await fs.readFile(path.join(canonicalDir, 'migrated.json'), 'utf8'));
+  assert.strictEqual(migratedSidecar.id, 'blogs/2026/migrated.md');
+  assert.strictEqual(migratedSidecar.resource, 'blogs/2026/migrated.md');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/2026/migrated.md')).comments[0].id, 'c-mig');
+
+  const conflictSidecar = JSON.parse(await fs.readFile(path.join(canonicalDir, 'conflict.json'), 'utf8'));
+  assert.strictEqual(conflictSidecar.title, 'Canonical Winner');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/2026/conflict.md')).comments[0].id, 'c-canon');
+
+  // #15: Canonical directory takes priority over filename heuristics
+  assert.strictEqual(classifyFileType('blogs/2026/prd-retro.md'), 'blog');
+  assert.strictEqual(classifyFileType('prd-v2.md'), 'prd');
 });

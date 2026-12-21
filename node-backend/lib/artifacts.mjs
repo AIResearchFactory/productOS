@@ -6,6 +6,7 @@ import { getProjectById } from './projects.mjs';
 import { FileService } from './files.mjs';
 import { assertSafeId, safeJoin, getSidecarPath } from './paths.mjs';
 import { isSafeKey, safeJsonParse } from './safe-json.mjs';
+import { withManifestLock } from './project-lock.mjs';
 import {
   moveCommentsForPath as moveCommentsEntry,
   removeCommentsForPath as removeCommentsEntry,
@@ -107,25 +108,54 @@ export function getArtifactTypeForPath(relPath) {
   return Object.entries(TYPE_DIRS).find(([_, folder]) => folder === canonicalFolder)?.[0] || null;
 }
 
-const manifestLocks = new Map();
+function getCanonicalDirForType(type) {
+  const norm = type === 'p_r_d' ? 'prd' : type;
+  if (typeof norm !== 'string') return null;
+  return Object.prototype.hasOwnProperty.call(TYPE_DIRS, norm) ? TYPE_DIRS[norm] : null;
+}
 
-async function withManifestLock(projectId, fn) {
-  const prev = manifestLocks.get(projectId) || Promise.resolve();
-  let release;
-  const next = new Promise((resolve) => {
-    release = resolve;
-  });
-  const chain = prev.then(() => next, () => next);
-  manifestLocks.set(projectId, chain);
-  await prev.catch(() => {});
-  try {
-    return await fn();
-  } finally {
-    release();
-    if (manifestLocks.get(projectId) === chain) {
-      manifestLocks.delete(projectId);
-    }
+function isInvalidFolderSegment(seg) {
+  return (
+    !seg ||
+    seg !== seg.trim() ||
+    seg === '.' ||
+    seg === '..' ||
+    seg.startsWith('.') ||
+    seg.includes(':') ||
+    seg.toLowerCase() === 'node_modules'
+  );
+}
+
+export async function isSameDirectoryEntry(sourcePath, targetPath, sourceStat, targetStat) {
+  if (!sourceStat || !targetStat) return false;
+  if (sourceStat.dev !== targetStat.dev || sourceStat.ino !== targetStat.ino) {
+    return false;
   }
+  const srcResolved = path.resolve(sourcePath);
+  const tgtResolved = path.resolve(targetPath);
+  if (srcResolved.toLowerCase() !== tgtResolved.toLowerCase()) {
+    return false;
+  }
+  const srcRealDir = await fs.realpath(path.dirname(srcResolved)).catch(() => path.dirname(srcResolved));
+  const tgtRealDir = await fs.realpath(path.dirname(tgtResolved)).catch(() => path.dirname(tgtResolved));
+  if (srcRealDir !== tgtRealDir) {
+    return false;
+  }
+  const srcBase = path.basename(srcResolved);
+  const tgtBase = path.basename(tgtResolved);
+  if (srcBase === tgtBase) {
+    return true;
+  }
+  // If both exact spellings exist simultaneously in the directory, they are distinct entries (e.g. hard link)
+  try {
+    const entries = await fs.readdir(srcRealDir);
+    if (entries.includes(srcBase) && entries.includes(tgtBase)) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 export function validateFolderPathInput(folderPath) {
@@ -136,7 +166,7 @@ export function validateFolderPathInput(folderPath) {
   if (!norm) return null;
   const segments = norm.split('/');
   for (const seg of segments) {
-    if (!seg || seg === '.' || seg === '..' || seg.startsWith('.') || seg.includes(':')) {
+    if (isInvalidFolderSegment(seg)) {
       return null;
     }
   }
@@ -153,14 +183,14 @@ export function normalizeArtifactSubfolder(subfolder) {
     throw err;
   }
 
-  const trimmed = subfolder.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-  if (!trimmed) {
+  const normalized = subfolder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!normalized) {
     return '';
   }
 
-  const segments = trimmed.split('/');
+  const segments = normalized.split('/');
   for (const seg of segments) {
-    if (!seg || seg === '.' || seg === '..' || seg.startsWith('.') || seg.includes(':')) {
+    if (isInvalidFolderSegment(seg)) {
       const err = new Error(`Invalid artifact subfolder segment: ${seg || '(empty)'}`);
       err.statusCode = 400;
       throw err;
@@ -329,6 +359,8 @@ async function readManifest(projectId) {
       const project = await getProjectById(projectId);
       const canonicalProjectPath = await fs.realpath(project.path).catch(() => path.resolve(project.path));
       const artifacts = [];
+      const visitedDirs = new Set();
+      const seenRelPaths = new Set();
       for (const [type, folder] of Object.entries(TYPE_DIRS)) {
         // Scan for folder and its variants
         const possibleFolders = [folder, folder.toUpperCase(), folder.charAt(0).toUpperCase() + folder.slice(1)];
@@ -343,8 +375,13 @@ async function readManifest(projectId) {
             const dir = await safeJoin(project.path, f);
             const stat = await fs.stat(dir);
             if (!stat.isDirectory()) continue;
+            const realDir = await fs.realpath(dir).catch(() => path.resolve(dir));
+            if (visitedDirs.has(realDir)) continue;
+            visitedDirs.add(realDir);
             const relFiles = await walkMarkdownFiles(dir, canonicalProjectPath);
             for (const relPath of relFiles) {
+              if (seenRelPaths.has(relPath)) continue;
+              seenRelPaths.add(relPath);
               const stem = path.posix.parse(relPath).name;
               const now = new Date().toISOString();
               let fileContent = '';
@@ -373,7 +410,6 @@ async function readManifest(projectId) {
                 updated: sidecarData.updated || now,
               });
             }
-            break; // Found one folder, move to next type
           } catch {}
         }
       }
@@ -417,25 +453,28 @@ async function recordArtifactKnowledgeEvent(projectId, eventType, artifact, deta
   }
 }
 
-async function getArtifactFilePath(projectId, artifactType, artifactId) {
+async function getArtifactFilePath(projectId, artifactType, artifactId, { ensureDir = true } = {}) {
   if (typeof artifactId !== 'string' || !artifactId || artifactId.includes('\0')) {
     const err = new Error('Invalid artifactId');
     err.statusCode = 400;
     throw err;
   }
   const project = await getProjectById(projectId);
-  const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
-  // If artifactId is already a relative path (contains / and ends with .md)
-  if (artifactId.includes('/') && artifactId.endsWith('.md')) {
+  // If artifactId is already a relative path (contains / and ends with .md case-insensitively)
+  if (artifactId.includes('/') && artifactId.toLowerCase().endsWith('.md')) {
     const fullPath = await safeJoin(project.path, artifactId);
-    await fs.mkdir(path.dirname(fullPath), { recursive: true });
+    if (ensureDir) {
+      await fs.mkdir(path.dirname(fullPath), { recursive: true });
+    }
     return fullPath;
   }
   assertSafeId(artifactId, 'artifactId');
   // Legacy support for slug-only IDs or fallback
-  const folder = TYPE_DIRS[normType] || 'artifacts';
+  const folder = getCanonicalDirForType(artifactType) || 'artifacts';
   const dir = await safeJoin(project.path, folder);
-  await fs.mkdir(dir, { recursive: true });
+  if (ensureDir) {
+    await fs.mkdir(dir, { recursive: true });
+  }
   return await safeJoin(dir, `${artifactId}.md`);
 }
 
@@ -450,7 +489,7 @@ export async function createArtifact(projectId, artifactType, title, subfolder =
     const project = await getProjectById(projectId);
     const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
     const { artifacts } = await readManifest(projectId);
-    const folder = TYPE_DIRS[normType] || 'artifacts';
+    const folder = getCanonicalDirForType(normType) || 'artifacts';
     const cleanSubfolder = normalizeArtifactSubfolder(subfolder);
     const dirRel = cleanSubfolder ? `${folder}/${cleanSubfolder}` : folder;
     await safeJoin(project.path, dirRel);
@@ -510,8 +549,7 @@ export async function listArtifactFolders(projectId, artifactType = null) {
 
   let targetDirs;
   if (artifactType !== null && artifactType !== undefined && artifactType !== '') {
-    const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
-    const folder = TYPE_DIRS[normType];
+    const folder = getCanonicalDirForType(artifactType);
     if (!folder) {
       const err = new Error(`Invalid artifact_type: ${artifactType}`);
       err.statusCode = 400;
@@ -582,15 +620,11 @@ export async function moveArtifact(projectId, artifactId, targetSubfolder = '') 
     const artifact = artifacts[index];
     const rawType = artifact.artifactType === 'p_r_d' ? 'prd' : artifact.artifactType;
     const oldRelPath = normalizeRelativePath(artifact.path || artifact.id);
-    const normType = TYPE_DIRS[rawType] ? rawType : (getArtifactTypeForPath(oldRelPath) || rawType);
-    const rootFolder = TYPE_DIRS[normType] || 'artifacts';
+    const normType = getCanonicalDirForType(rawType) ? rawType : (getArtifactTypeForPath(oldRelPath) || rawType);
+    const rootFolder = getCanonicalDirForType(normType) || 'artifacts';
     const cleanSubfolder = normalizeArtifactSubfolder(targetSubfolder);
     const baseName = path.posix.basename(oldRelPath);
     const newRelPath = cleanSubfolder ? `${rootFolder}/${cleanSubfolder}/${baseName}` : `${rootFolder}/${baseName}`;
-
-    if (newRelPath === oldRelPath) {
-      return artifact;
-    }
 
     const sourcePath = await safeJoin(project.path, oldRelPath);
     const targetPath = await safeJoin(project.path, newRelPath);
@@ -604,11 +638,15 @@ export async function moveArtifact(projectId, artifactId, targetSubfolder = '') 
       throw err;
     }
 
-    let isSameInode = false;
+    if (newRelPath === oldRelPath) {
+      return artifact;
+    }
+
+    let isSameEntry = false;
     try {
       const targetStat = await fs.lstat(targetPath);
-      if (sourceStat.dev === targetStat.dev && sourceStat.ino === targetStat.ino) {
-        isSameInode = true;
+      if (await isSameDirectoryEntry(sourcePath, targetPath, sourceStat, targetStat)) {
+        isSameEntry = true;
       } else {
         const err = new Error(`An artifact named "${baseName}" already exists in the destination folder`);
         err.statusCode = 409;
@@ -618,17 +656,22 @@ export async function moveArtifact(projectId, artifactId, targetSubfolder = '') 
       if (err?.code !== 'ENOENT') throw err;
     }
 
-    if (!isSameInode && artifacts.some((a) => a.id === newRelPath || a.path === newRelPath)) {
+    if (!isSameEntry && artifacts.some((a) => a.id === newRelPath || a.path === newRelPath)) {
       const err = new Error(`An artifact named "${baseName}" already exists in the destination folder`);
       err.statusCode = 409;
       throw err;
     }
 
+    const originalArtifacts = JSON.parse(JSON.stringify(artifacts));
+    const oldSidecarPath = await safeJoin(project.path, getSidecarPath(oldRelPath));
+    const newSidecarPath = await safeJoin(project.path, getSidecarPath(newRelPath));
+    let originalSidecarRaw = null;
+    if (await pathExists(oldSidecarPath)) {
+      originalSidecarRaw = await fs.readFile(oldSidecarPath, 'utf8').catch(() => null);
+    }
+
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
     await fs.rename(sourcePath, targetPath);
-
-    await moveAndUpdateSidecar(project.path, oldRelPath, newRelPath, normType);
-    await moveCommentsForPath(project.path, oldRelPath, newRelPath);
 
     const now = new Date().toISOString();
     const updatedArtifact = {
@@ -639,8 +682,51 @@ export async function moveArtifact(projectId, artifactId, targetSubfolder = '') 
       artifactType: normType,
       updated: now,
     };
-    artifacts[index] = updatedArtifact;
-    await writeManifest(projectId, artifacts);
+
+    let manifestWritten = false;
+    let sidecarMoved = false;
+    let commentsMoveResult = { moved: false };
+    try {
+      artifacts[index] = updatedArtifact;
+      await writeManifest(projectId, artifacts);
+      manifestWritten = true;
+
+      if (originalSidecarRaw !== null) {
+        await fs.mkdir(path.dirname(newSidecarPath), { recursive: true });
+        if (oldSidecarPath !== newSidecarPath) {
+          await fs.rename(oldSidecarPath, newSidecarPath);
+          sidecarMoved = true;
+        }
+        const sidecarData = safeJsonParse(originalSidecarRaw);
+        if (sidecarData && typeof sidecarData === 'object' && !Array.isArray(sidecarData)) {
+          sidecarData.id = newRelPath;
+          sidecarData.resource = newRelPath;
+          if (sidecarData.path) sidecarData.path = newRelPath;
+          if (normType) sidecarData.artifactType = normType;
+          sidecarData.updated = now;
+          await fs.writeFile(newSidecarPath, JSON.stringify(sidecarData, null, 2), 'utf8');
+        }
+      }
+
+      commentsMoveResult = await moveCommentsEntry(project.path, oldRelPath, newRelPath);
+    } catch (syncErr) {
+      if (commentsMoveResult?.moved) {
+        await fs.mkdir(path.dirname(commentsMoveResult.from), { recursive: true }).catch(() => {});
+        await fs.rename(commentsMoveResult.to, commentsMoveResult.from).catch(() => {});
+      }
+      if (sidecarMoved && originalSidecarRaw !== null) {
+        await fs.rename(newSidecarPath, oldSidecarPath).catch(() => {});
+        await fs.writeFile(oldSidecarPath, originalSidecarRaw, 'utf8').catch(() => {});
+      } else if (originalSidecarRaw !== null && oldSidecarPath === newSidecarPath) {
+        await fs.writeFile(oldSidecarPath, originalSidecarRaw, 'utf8').catch(() => {});
+      }
+      if (manifestWritten) {
+        await writeManifest(projectId, originalArtifacts).catch(() => {});
+      }
+      await fs.rename(targetPath, sourcePath).catch(() => {});
+      throw syncErr;
+    }
+
     await recordArtifactKnowledgeEvent(projectId, 'move', updatedArtifact, { from: oldRelPath, to: newRelPath });
 
     return updatedArtifact;
@@ -678,10 +764,11 @@ export async function saveArtifact(artifact) {
     }
 
     const next = { ...artifact, artifactType: normType, title, updated: new Date().toISOString() };
+    const targetFilePath = await getArtifactFilePath(artifact.projectId, normType, artifact.id);
     if (index >= 0) artifacts[index] = next;
     else artifacts.push(next);
     await writeManifest(artifact.projectId, artifacts);
-    await fs.writeFile(await getArtifactFilePath(artifact.projectId, normType, artifact.id), next.content || '', 'utf8');
+    await fs.writeFile(targetFilePath, next.content || '', 'utf8');
     
     try {
       const sidecarData = await enrichImmediate(artifact.projectId, artifact.id);
@@ -703,11 +790,17 @@ export async function deleteArtifact(projectId, artifactId) {
   return withManifestLock(projectId, async () => {
     const { artifacts } = await readManifest(projectId);
     const artifact = artifacts.find((item) => item.id === artifactId);
+    let targetFilePath = null;
+    let jsonPath = null;
+    let project = null;
+    if (artifact) {
+      project = await getProjectById(projectId);
+      targetFilePath = await getArtifactFilePath(projectId, artifact.artifactType, artifact.id, { ensureDir: false });
+      jsonPath = await safeJoin(project.path, getSidecarPath(artifact.path));
+    }
     await writeManifest(projectId, artifacts.filter((item) => item.id !== artifactId));
     if (artifact) {
-      await fs.rm(await getArtifactFilePath(projectId, artifact.artifactType, artifact.id), { force: true });
-      const project = await getProjectById(projectId);
-      const jsonPath = await safeJoin(project.path, getSidecarPath(artifact.path));
+      await fs.rm(targetFilePath, { force: true });
       await fs.rm(jsonPath, { force: true });
       await removeCommentsForPath(project.path, artifact.path);
       await recordArtifactKnowledgeEvent(projectId, 'delete', artifact);
@@ -796,7 +889,7 @@ export async function convertFileToArtifact(projectId, fileId, artifactType, sub
         }
 
         const { artifacts } = await readManifest(projectId);
-        const folder = TYPE_DIRS[normType] || 'artifacts';
+        const folder = getCanonicalDirForType(normType) || 'artifacts';
         const cleanSubfolder = normalizeArtifactSubfolder(subfolder);
         const dirRel = cleanSubfolder ? `${folder}/${cleanSubfolder}` : folder;
         await safeJoin(project.path, dirRel);
@@ -863,7 +956,7 @@ export async function convertFileToArtifact(projectId, fileId, artifactType, sub
 
         let title = path.parse(fileName).name;
         let content = '';
-        if (fileName.endsWith('.md')) {
+        if (fileName.toLowerCase().endsWith('.md')) {
             try {
                 content = await fs.readFile(targetPath, 'utf8');
                 const titleLine = content.split('\n').find(l => l.startsWith('# '));
@@ -941,7 +1034,14 @@ async function migrateLegacyArtifacts(projectPath, manifest) {
 
     async function migrateDirectoryContents(srcDir, destDir, srcRelPrefix, destRelPrefix) {
         await fs.mkdir(destDir, { recursive: true });
-        const entries = await fs.readdir(srcDir, { withFileTypes: true });
+        const rawEntries = await fs.readdir(srcDir, { withFileTypes: true });
+        // Process Markdown files before JSON sidecars so sidecars/comments migrate cleanly with their artifact
+        const entries = [...rawEntries].sort((a, b) => {
+            const aIsMd = a.name.toLowerCase().endsWith('.md') ? 0 : 1;
+            const bIsMd = b.name.toLowerCase().endsWith('.md') ? 0 : 1;
+            if (aIsMd !== bIsMd) return aIsMd - bIsMd;
+            return a.name.localeCompare(b.name);
+        });
         for (const entry of entries) {
             if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
             const srcPath = await safeJoin(srcDir, entry.name);
@@ -955,8 +1055,14 @@ async function migrateLegacyArtifacts(projectPath, manifest) {
                 continue;
             }
 
+            // Skip JSON sidecars that were already migrated alongside their Markdown artifact
+            if (entry.name.toLowerCase().endsWith('.json') && !(await pathExists(srcPath))) {
+                continue;
+            }
+
             try {
                 let renameSuccess = false;
+                let movedFromLegacy = false;
                 let destExists = await pathExists(destPath);
 
                 if (destExists) {
@@ -967,16 +1073,23 @@ async function migrateLegacyArtifacts(projectPath, manifest) {
                         await fs.rename(srcPath, destPath);
                         console.log(`[Artifacts] Migrated legacy file ${oldRelPath} to ${newRelPath}`);
                         renameSuccess = true;
+                        movedFromLegacy = true;
                     } catch {
                         const srcExists = await pathExists(srcPath);
                         destExists = await pathExists(destPath);
                         if (destExists && !srcExists) {
                             renameSuccess = true;
+                            movedFromLegacy = true;
                         }
                     }
                 }
 
                 if (renameSuccess) {
+                    if (movedFromLegacy && entry.name.toLowerCase().endsWith('.md')) {
+                        const alignedType = getArtifactTypeForPath(newRelPath);
+                        await moveAndUpdateSidecar(projectPath, oldRelPath, newRelPath, alignedType);
+                        await moveCommentsForPath(projectPath, oldRelPath, newRelPath);
+                    }
                     const oldIdx = manifest.findIndex(a => a.path === oldRelPath || a.id === oldRelPath);
                     if (oldIdx !== -1) {
                         const newIdx = manifest.findIndex(a => a.path === newRelPath || a.id === newRelPath);
@@ -988,9 +1101,12 @@ async function migrateLegacyArtifacts(projectPath, manifest) {
                                 path: newRelPath
                             };
                             manifest.splice(oldIdx, 1);
-                        } else {
+                        } else if (movedFromLegacy) {
                             manifest[oldIdx].path = newRelPath;
                             manifest[oldIdx].id = newRelPath;
+                        } else {
+                            // Destination is a distinct existing canonical file with no manifest entry yet; drop stale legacy entry
+                            manifest.splice(oldIdx, 1);
                         }
                         changed = true;
                     }
@@ -1345,7 +1461,7 @@ export async function renameProjectFolder(projectId, oldFolderPath, newFolderPat
 
         try {
             const targetStat = await fs.lstat(target);
-            if (!(sourceStat.dev === targetStat.dev && sourceStat.ino === targetStat.ino)) {
+            if (!(await isSameDirectoryEntry(source, target, sourceStat, targetStat))) {
                 const conflict = new Error('Destination folder already exists');
                 conflict.statusCode = 409;
                 throw conflict;

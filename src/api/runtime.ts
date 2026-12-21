@@ -479,7 +479,7 @@ export const runtimeApi = {
     return filesApi.createFolder(projectId, folderPath);
   },
 
-  async renameFolder(projectId: string, oldPath: string, newPath: string): Promise<void> {
+  async renameFolder(projectId: string, oldPath: string, newPath: string): Promise<{ old_path: string; new_path: string } | void> {
     return filesApi.renameFolder(projectId, oldPath, newPath);
   },
 

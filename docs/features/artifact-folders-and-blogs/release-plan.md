@@ -16,8 +16,8 @@
 3. Push `feat/artifact-folders-and-blogs` to GitHub and open PR into `main` after CI passes.
 
 ## 5. Rollback Plan
-- **Code rollback**: Revert the PR merge commit on `main` (or `git checkout main`).
-- **Data safety**: Artifacts stored inside subfolders (`prds/<subfolder>/<file>.md`) and `blogs/<file>.md` remain standard Markdown + JSON sidecar files on disk and are non-destructive. If rolling back to a pre-folder version, users can move files back to the type root directory on disk without data loss.
+- **Code rollback**: Revert the PR merge commit on `main` (for example, `git revert -m 1 <merge-commit-sha>`), or check out an explicit pre-merge revision SHA.
+- **Data safety**: Artifacts stored inside subfolders (`prds/<subfolder>/<file>.md`) and `blogs/<file>.md` remain standard Markdown + JSON sidecar files on disk and are non-destructive. Moving files externally on disk does not move their review comments (stored under `.metadata/comments/<relative-path>.json`, or legacy `.metadata/comments/<path-with-__>.json`), so either move artifacts back to the category root inside the app before reverting or move/rename the matching `.metadata/comments/` file to the new path key so review comments remain visible.
 
 ## 6. Post-Release Monitoring Checklist
 - [ ] Verify `npm audit` stays at 0 vulnerabilities in CI.

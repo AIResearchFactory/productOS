@@ -298,7 +298,7 @@ export const filesApi = {
         method: 'POST',
         body: JSON.stringify({ project_id: projectId, folder_path: folderPath })
     }),
-    renameFolder: (projectId: string, oldPath: string, newPath: string) => serverFetch<void>('/api/folders/rename', {
+    renameFolder: (projectId: string, oldPath: string, newPath: string) => serverFetch<{ old_path: string; new_path: string } | void>('/api/folders/rename', {
         method: 'POST',
         body: JSON.stringify({ project_id: projectId, old_path: oldPath, new_path: newPath })
     }),

@@ -41,7 +41,7 @@
 - `FileWatcherService` (`watcher.mjs`) handles `addDir` and `unlinkDir` inside artifact folders to emit `artifacts-changed`.
 
 ## 3. Validation & Auth Rules
-- `normalizeArtifactSubfolder(subfolder, canonicalTypeFolder)`: rejects non-strings, null bytes, control chars, `.`, `..`, segments starting with `.`, or Windows drive letters; strips redundant leading `${canonicalTypeFolder}/`.
+- `normalizeArtifactSubfolder(subfolder)`: accepts category-relative inputs (for example, `subfolder: 'q3'` for a PRD creates under `prds/q3`), rejects non-strings, null bytes, control chars, `.`, `..`, segments starting with `.`, leading/trailing segment whitespace, colons/Windows drive letters, and reserved `node_modules` segments.
 - All filesystem access goes through `safeJoin(project.path, ...)` so symlinks escaping project root or dangling symlinks are blocked.
 - `updateArtifactMetadata` resolves exact `id`/`path` match before falling back to stem match so sibling subfolders with identical filenames never collide.
 

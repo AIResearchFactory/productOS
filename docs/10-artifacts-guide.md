@@ -66,7 +66,7 @@ Ensure your deliverables meet high standards before sharing:
 ### 5. Custom Templates
 Customize the structure for any artifact type (including **Blog**, **PRD**, **PR-FAQ**, **Roadmap**, etc.):
 - Configure global defaults in **Settings → Artifact Templates**, or project overrides in **Project Settings → Personalization** (or `.templates/<type>.md`).
-- Every new artifact of that type will follow your custom Markdown template.
+- Configured Markdown templates apply to creation paths that use templates (such as AI-assisted and workflow artifact generation). Manual creation from the sidebar initializes a `# <Title>` stub ready for editing.
 
 ### 6. Exporting Artifacts
 - **Download PPTX**: Export `presentation` artifacts directly to a styled PowerPoint deck.

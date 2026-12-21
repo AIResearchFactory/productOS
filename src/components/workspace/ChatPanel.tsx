@@ -6,7 +6,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { appApi } from '@/api/app';
 import { telemetryApi, filesApi } from '@/api/server';
-import { getArtifactDirectory } from '@/lib/artifacts';
+import { getArtifactFilePath } from '@/lib/artifacts';
 import type { ProviderType, ChatMessage, WorkflowStep, ChatImageAttachmentPayload, ChatAttachmentMeta, GlobalSettings } from '@/api/contracts';
 import type { Comment } from '@/api/contracts';
 import { useChatAttachments } from '@/hooks/useChatAttachments';
@@ -732,19 +732,40 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
 
   // ... (existing state)
 
-  useEffect(() => {
-    if (activeProject?.id && activeProject.id !== 'new-project' && !activeProject.id.startsWith('draft-')) {
-      Promise.all([
-        appApi.getProjectFiles(activeProject.id),
-        appApi.listArtifacts(activeProject.id)
-      ]).then(([files, artifacts]) => {
-        // Flatten artifacts to get their relative file paths
-        const artifactPaths = artifacts.map(a => a.path || `${getArtifactDirectory(a.artifactType)}/${a.title}.md`);
-        const fileOnlyPaths = files.filter((f: string) => !f.endsWith('/'));
-        setProjectFiles([...fileOnlyPaths, ...artifactPaths]);
-      }).catch(console.error);
+  const activeProjectIdRef = useRef<string | undefined>(activeProject?.id);
+  activeProjectIdRef.current = activeProject?.id;
+
+  const refreshProjectFiles = useCallback(async (projectId?: string) => {
+    const targetId = projectId || activeProjectIdRef.current;
+    if (!targetId || targetId === 'new-project' || targetId.startsWith('draft-')) return;
+    try {
+      const [files, artifacts] = await Promise.all([
+        appApi.getProjectFiles(targetId),
+        appApi.listArtifacts(targetId),
+      ]);
+      if (activeProjectIdRef.current !== targetId) return;
+      const artifactPaths = artifacts.map(a => getArtifactFilePath(a));
+      const fileOnlyPaths = files.filter((f: string) => !f.endsWith('/'));
+      setProjectFiles(Array.from(new Set([...fileOnlyPaths, ...artifactPaths])));
+    } catch (err) {
+      console.error(err);
     }
-  }, [activeProject?.id]);
+  }, []);
+
+  useEffect(() => {
+    void refreshProjectFiles(activeProject?.id);
+  }, [activeProject?.id, refreshProjectFiles]);
+
+  useEffect(() => {
+    const handleProjectFilesChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectId?: string }>).detail;
+      if (!detail?.projectId || detail.projectId === activeProjectIdRef.current) {
+        void refreshProjectFiles(activeProjectIdRef.current);
+      }
+    };
+    window.addEventListener('productos:project-files-changed', handleProjectFilesChanged);
+    return () => window.removeEventListener('productos:project-files-changed', handleProjectFilesChanged);
+  }, [refreshProjectFiles]);
 
   // Deterministic test hook for E2E: inject a failed user message to validate retry UX.
   useEffect(() => {

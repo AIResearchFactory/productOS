@@ -38,11 +38,17 @@ export function getArtifactDirectory(type: string): string {
   return ARTIFACT_DIRECTORY_MAP[norm as ArtifactType] || 'artifacts';
 }
 
+export function normalizeFolderPath(value: string): string {
+  return String(value || '')
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '');
+}
+
 export function getArtifactFilePath(artifact: { id: string; path?: string; artifactType: string }): string {
-  if (artifact.path && artifact.path.includes('/') && artifact.path.endsWith('.md')) {
+  if (artifact.path && artifact.path.includes('/') && artifact.path.toLowerCase().endsWith('.md')) {
     return artifact.path;
   }
-  if (artifact.id && artifact.id.includes('/') && artifact.id.endsWith('.md')) {
+  if (artifact.id && artifact.id.includes('/') && artifact.id.toLowerCase().endsWith('.md')) {
     return artifact.id;
   }
   return `${getArtifactDirectory(artifact.artifactType)}/${artifact.id}.md`;

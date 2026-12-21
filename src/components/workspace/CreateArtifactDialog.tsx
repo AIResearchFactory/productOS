@@ -35,7 +35,11 @@ const TYPE_LABELS: Record<ArtifactType, string> = {
     blog: 'Blog',
 };
 
-const ROOT_FOLDER_VALUE = '__root__';
+const ROOT_FOLDER_VALUE = 'root';
+const FOLDER_VALUE_PREFIX = 'folder:';
+const encodeFolderValue = (folder: string) => (folder ? `${FOLDER_VALUE_PREFIX}${folder}` : ROOT_FOLDER_VALUE);
+const decodeFolderValue = (value: string) =>
+    value.startsWith(FOLDER_VALUE_PREFIX) ? value.slice(FOLDER_VALUE_PREFIX.length) : '';
 
 export default function CreateArtifactDialog({
     open,
@@ -93,8 +97,8 @@ export default function CreateArtifactDialog({
                         <div className="space-y-2">
                             <Label htmlFor="artifact-folder-select">Folder</Label>
                             <Select
-                                value={subfolder || ROOT_FOLDER_VALUE}
-                                onValueChange={(value) => setSubfolder(value === ROOT_FOLDER_VALUE ? '' : value)}
+                                value={encodeFolderValue(subfolder)}
+                                onValueChange={(value) => setSubfolder(decodeFolderValue(value))}
                             >
                                 <SelectTrigger id="artifact-folder-select" data-testid="create-artifact-folder-select">
                                     <SelectValue placeholder={`${typeLabel} (Root)`} />
@@ -102,7 +106,7 @@ export default function CreateArtifactDialog({
                                 <SelectContent>
                                     <SelectItem value={ROOT_FOLDER_VALUE}>{typeLabel} (Root)</SelectItem>
                                     {folderOptions.map((folder) => (
-                                        <SelectItem key={folder} value={folder}>
+                                        <SelectItem key={folder} value={encodeFolderValue(folder)}>
                                             {folder}
                                         </SelectItem>
                                     ))}
