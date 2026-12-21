@@ -165,7 +165,15 @@ export default function Workspace() {
   const [findMode, setFindMode] = useState<'find' | 'replace'>('find');
   const [pendingReplaceData, setPendingReplaceData] = useState<{searchText: string, replaceText: string, matches: any[], fileNames: string[]} | null>(null);
   const activeProjectRef = useRef<WorkspaceProject | null>(null);
+  activeProjectRef.current = activeProject;
   const activeDocumentRef = useRef<Document | null>(null);
+  const [pendingPathTransitions, setPendingPathTransitions] = useState<Array<{
+    id: string;
+    projectId: string;
+    filePath?: string;
+    folderPrefix?: string;
+  }>>([]);
+  const transitionSeqRef = useRef(0);
   const pendingArtifactImportTypeRef = useRef<ArtifactType>('roadmap');
   const artifactImportInputRef = useRef<HTMLInputElement>(null);
   const [showChat, setShowChat] = useState(false);
@@ -673,6 +681,7 @@ export default function Workspace() {
   };
 
   const handleProjectSelect = async (project: WorkspaceProject) => {
+    activeProjectRef.current = project;
     setShowProductPanel(false);
     setActiveProject(project);
     setActiveWorkflow(null);
@@ -691,68 +700,114 @@ export default function Workspace() {
     }
   };
 
-  const handleArtifactsRefresh = async () => {
-    if (!activeProject) return;
+  const handleArtifactsRefresh = async (targetProjectId?: string) => {
+    const projectId = targetProjectId || activeProjectRef.current?.id;
+    if (!projectId) return;
     try {
       const [projectArtifacts, folders] = await Promise.all([
-        appApi.listArtifacts(activeProject.id),
-        appApi.listArtifactFolders(activeProject.id).catch(() => [] as string[]),
+        appApi.listArtifacts(projectId),
+        appApi.listArtifactFolders(projectId).catch(() => [] as string[]),
       ]);
+      if (activeProjectRef.current?.id !== projectId) return;
       setArtifacts(projectArtifacts);
       setArtifactFolders(folders);
-      
-      if (activeDocument) {
+
+      const getConfidence = (docId: string) => {
         const matchingArt = projectArtifacts.find(a => {
           const artFileName = getArtifactFilePath(a);
-          return artFileName === activeDocument.id || a.id === activeDocument.id;
+          return artFileName === docId || a.id === docId;
         });
-        if (matchingArt && matchingArt.confidence !== undefined && matchingArt.confidence !== (activeDocument as any).confidence) {
-          setActiveDocument(prev => prev ? { ...prev, confidence: matchingArt.confidence } : null);
-          setOpenDocuments(prev => prev.map(d => d.id === activeDocument.id ? { ...d, confidence: matchingArt.confidence } : d));
-        }
-      }
+        return matchingArt?.confidence;
+      };
+
+      setActiveDocument(prev => {
+        if (!prev) return prev;
+        const confidence = getConfidence(prev.id);
+        return confidence !== undefined && confidence !== (prev as any).confidence
+          ? { ...prev, confidence }
+          : prev;
+      });
+      setOpenDocuments(prev => prev.map(d => {
+        const confidence = getConfidence(d.id);
+        return confidence !== undefined && confidence !== (d as any).confidence
+          ? { ...d, confidence }
+          : d;
+      }));
     } catch (error) {
       console.error('Failed to refresh artifacts:', error);
     }
   };
 
-  const flushOpenEditor = async (target: { filePath?: string; folderPrefix?: string }) => {
+  const beginEditorPathTransition = (target: { projectId: string; filePath?: string; folderPrefix?: string }) => {
+    const lockId = `transition-${++transitionSeqRef.current}`;
+    window.dispatchEvent(new CustomEvent('productos:editor-transition-lock', {
+      detail: { lockId, locked: true, ...target }
+    }));
+    setPendingPathTransitions(prev => [...prev, { id: lockId, ...target }]);
+    return lockId;
+  };
+
+  const endEditorPathTransition = (lockId: string) => {
+    window.dispatchEvent(new CustomEvent('productos:editor-transition-lock', {
+      detail: { lockId, locked: false }
+    }));
+    setPendingPathTransitions(prev => prev.filter(item => item.id !== lockId));
+  };
+
+  const flushOpenEditor = async (target: { projectId?: string; filePath?: string; folderPrefix?: string }) => {
     const promises: Promise<unknown>[] = [];
     window.dispatchEvent(new CustomEvent('productos:flush-active-editor', {
       detail: { ...target, promises }
     }));
     if (promises.length > 0) {
-      await Promise.allSettled(promises);
+      await Promise.all(promises);
     }
   };
 
-  const suppressEditorUnmountFlush = (target: { filePath?: string; folderPrefix?: string }) => {
+  const suppressEditorUnmountFlush = (target: { projectId?: string; filePath?: string; folderPrefix?: string }) => {
     window.dispatchEvent(new CustomEvent('productos:suppress-editor-flush', {
       detail: target
     }));
   };
 
+  const isActiveDocTransitioning = Boolean(
+    activeProject &&
+    activeDocument &&
+    pendingPathTransitions.some(t =>
+      t.projectId === activeProject.id && (
+        (t.filePath && t.filePath === activeDocument.id) ||
+        (t.folderPrefix && activeDocument.id.startsWith(t.folderPrefix))
+      )
+    )
+  );
+
   const handleMoveArtifact = async (artifact: Artifact, targetSubfolder: string) => {
+    const originatingProjectId = artifact.projectId;
+    const oldPath = getArtifactFilePath(artifact);
+    const lockId = beginEditorPathTransition({ projectId: originatingProjectId, filePath: oldPath });
     try {
-      const oldPath = getArtifactFilePath(artifact);
-      await flushOpenEditor({ filePath: oldPath });
-      const moved = await appApi.moveArtifact(artifact.projectId, artifact.id, targetSubfolder);
+      await flushOpenEditor({ projectId: originatingProjectId, filePath: oldPath });
+      const moved = await appApi.moveArtifact(originatingProjectId, artifact.id, targetSubfolder);
       const newPath = getArtifactFilePath(moved);
-      suppressEditorUnmountFlush({ filePath: oldPath });
+      if (activeProjectRef.current?.id === originatingProjectId) {
+        suppressEditorUnmountFlush({ projectId: originatingProjectId, filePath: oldPath });
 
-      setOpenDocuments(prev => prev.map(doc =>
-        (doc.id === oldPath || doc.id === artifact.id)
-          ? { ...doc, id: newPath, name: newPath }
-          : doc
-      ));
-      if (activeDocument && (activeDocument.id === oldPath || activeDocument.id === artifact.id)) {
-        setActiveDocument(prev => prev ? { ...prev, id: newPath, name: newPath } : prev);
-      }
-      if (activeArtifactId === artifact.id || activeArtifactId === oldPath) {
-        setActiveArtifactId(moved.id);
-      }
+        setOpenDocuments(prev => prev.map(doc =>
+          (doc.id === oldPath || doc.id === artifact.id)
+            ? { ...doc, id: newPath, name: newPath }
+            : doc
+        ));
+        setActiveDocument(prev =>
+          prev && (prev.id === oldPath || prev.id === artifact.id)
+            ? { ...prev, id: newPath, name: newPath }
+            : prev
+        );
+        setActiveArtifactId(prev =>
+          (prev === artifact.id || prev === oldPath) ? moved.id : prev
+        );
 
-      await handleArtifactsRefresh();
+        await handleArtifactsRefresh(originatingProjectId);
+      }
       toast({
         title: 'Artifact Moved',
         description: targetSubfolder ? `Moved "${moved.title}" to ${targetSubfolder}` : `Moved "${moved.title}" to category root`,
@@ -764,34 +819,39 @@ export default function Workspace() {
         variant: 'destructive',
       });
       throw error;
+    } finally {
+      endEditorPathTransition(lockId);
     }
   };
 
   const handleRenameArtifactFolder = async (oldPath: string, newPath: string) => {
-    if (!activeProject) return;
+    const originatingProjectId = activeProjectRef.current?.id;
+    if (!originatingProjectId) return;
+    const lockId = beginEditorPathTransition({ projectId: originatingProjectId, folderPrefix: `${oldPath}/` });
     try {
-      await flushOpenEditor({ folderPrefix: `${oldPath}/` });
-      await appApi.renameFolder(activeProject.id, oldPath, newPath);
-      suppressEditorUnmountFlush({ folderPrefix: `${oldPath}/` });
-      const rewritePath = (p: string) =>
-        p.startsWith(`${oldPath}/`) ? `${newPath}${p.slice(oldPath.length)}` : p;
+      await flushOpenEditor({ projectId: originatingProjectId, folderPrefix: `${oldPath}/` });
+      await appApi.renameFolder(originatingProjectId, oldPath, newPath);
+      if (activeProjectRef.current?.id === originatingProjectId) {
+        suppressEditorUnmountFlush({ projectId: originatingProjectId, folderPrefix: `${oldPath}/` });
+        const rewritePath = (p: string) =>
+          p.startsWith(`${oldPath}/`) ? `${newPath}${p.slice(oldPath.length)}` : p;
 
-      setOpenDocuments(prev => prev.map(doc =>
-        doc.id.startsWith(`${oldPath}/`)
-          ? { ...doc, id: rewritePath(doc.id), name: rewritePath(doc.name) }
-          : doc
-      ));
-      if (activeDocument?.id.startsWith(`${oldPath}/`)) {
-        setActiveDocument(prev => prev
-          ? { ...prev, id: rewritePath(prev.id), name: rewritePath(prev.name) }
-          : prev
+        setOpenDocuments(prev => prev.map(doc =>
+          doc.id.startsWith(`${oldPath}/`)
+            ? { ...doc, id: rewritePath(doc.id), name: rewritePath(doc.name) }
+            : doc
+        ));
+        setActiveDocument(prev =>
+          prev && prev.id.startsWith(`${oldPath}/`)
+            ? { ...prev, id: rewritePath(prev.id), name: rewritePath(prev.name) }
+            : prev
         );
-      }
-      if (activeArtifactId?.startsWith(`${oldPath}/`)) {
-        setActiveArtifactId(rewritePath(activeArtifactId));
-      }
+        setActiveArtifactId(prev =>
+          prev && prev.startsWith(`${oldPath}/`) ? rewritePath(prev) : prev
+        );
 
-      await handleArtifactsRefresh();
+        await handleArtifactsRefresh(originatingProjectId);
+      }
       toast({ title: 'Folder Renamed', description: `Renamed folder to "${newPath}"` });
     } catch (error) {
       toast({
@@ -800,26 +860,31 @@ export default function Workspace() {
         variant: 'destructive',
       });
       throw error;
+    } finally {
+      endEditorPathTransition(lockId);
     }
   };
 
   const handleDeleteArtifactFolder = async (folderPath: string) => {
-    if (!activeProject) return;
+    const originatingProject = activeProjectRef.current;
+    if (!originatingProject) return;
+    const originatingProjectId = originatingProject.id;
     try {
-      await appApi.deleteFolder(activeProject.id, folderPath);
-      suppressEditorUnmountFlush({ folderPrefix: `${folderPath}/` });
-      const fallbackPool = openDocuments.filter(doc => !doc.id.startsWith(`${folderPath}/`));
-      const fallbackDoc = fallbackPool[fallbackPool.length - 1] || getProductHomeDocument(activeProject);
-      setOpenDocuments(prev => {
-        const remainingDocs = prev.filter(doc => !doc.id.startsWith(`${folderPath}/`));
-        return remainingDocs.length === 0 ? [getProductHomeDocument(activeProject)] : remainingDocs;
-      });
-      setActiveDocument(prev => (prev?.id.startsWith(`${folderPath}/`) ? fallbackDoc : prev));
-      if (activeArtifactId?.startsWith(`${folderPath}/`)) {
-        setActiveArtifactId(undefined);
-      }
+      await appApi.deleteFolder(originatingProjectId, folderPath);
+      if (activeProjectRef.current?.id === originatingProjectId) {
+        suppressEditorUnmountFlush({ projectId: originatingProjectId, folderPrefix: `${folderPath}/` });
+        const homeDoc = getProductHomeDocument(originatingProject);
+        let fallbackDoc: Document = homeDoc;
+        setOpenDocuments(prev => {
+          const remainingDocs = prev.filter(doc => !doc.id.startsWith(`${folderPath}/`));
+          fallbackDoc = remainingDocs[remainingDocs.length - 1] || homeDoc;
+          return remainingDocs.length === 0 ? [homeDoc] : remainingDocs;
+        });
+        setActiveDocument(prev => (prev?.id.startsWith(`${folderPath}/`) ? fallbackDoc : prev));
+        setActiveArtifactId(prev => (prev?.startsWith(`${folderPath}/`) ? undefined : prev));
 
-      await handleArtifactsRefresh();
+        await handleArtifactsRefresh(originatingProjectId);
+      }
       toast({ title: 'Folder Deleted', description: `Deleted folder "${folderPath}"` });
     } catch (error) {
       toast({
@@ -1550,42 +1615,43 @@ export default function Workspace() {
   };
 
   const handleRenameFile = async (projectId: string, fileId: string, newName: string) => {
+    if (fileId === newName) return;
+    const lockId = beginEditorPathTransition({ projectId, filePath: fileId });
     try {
-      if (fileId === newName) return;
-
-      await flushOpenEditor({ filePath: fileId });
+      await flushOpenEditor({ projectId, filePath: fileId });
       await appApi.renameFile(projectId, fileId, newName);
-      suppressEditorUnmountFlush({ filePath: fileId });
+      if (activeProjectRef.current?.id === projectId) {
+        suppressEditorUnmountFlush({ projectId, filePath: fileId });
 
-      // Update open documents if the renamed file is open
-      setOpenDocuments(prev => prev.map(doc => {
-        if (doc.id === fileId) {
-          return { ...doc, id: newName, name: newName };
-        }
-        return doc;
-      }));
+        // Update open documents if the renamed file is open
+        setOpenDocuments(prev => prev.map(doc => {
+          if (doc.id === fileId) {
+            return { ...doc, id: newName, name: newName };
+          }
+          return doc;
+        }));
 
-      // Update active document if it's the one being renamed
-      if (activeDocument?.id === fileId) {
-        setActiveDocument(prev => prev ? { ...prev, id: newName, name: newName } : prev);
+        // Update active document if it's the one being renamed
+        setActiveDocument(prev => prev && prev.id === fileId ? { ...prev, id: newName, name: newName } : prev);
       }
 
       // Refresh project files and artifacts to update sidebar correctly
-      if (activeProject && activeProject.id === projectId) {
+      if (activeProjectRef.current?.id === projectId) {
         const [files, updatedArtifacts] = await Promise.all([
           appApi.getProjectFiles(projectId, 'mtime'),
           appApi.listArtifacts(projectId)
         ]);
-        
+        if (activeProjectRef.current?.id !== projectId) return;
+
         const updatedDocs = files.map((f: string) => ({
           id: f,
           name: f,
           type: f.startsWith('chat-') ? 'chat' : 'document',
           content: ''
         }));
-        
+
         setArtifacts(updatedArtifacts);
-        setActiveProject(prev => prev ? { ...prev, documents: updatedDocs } : null);
+        setActiveProject(prev => prev?.id === projectId ? { ...prev, documents: updatedDocs } : prev);
         setProjects(prev => prev.map(p => p.id === projectId ? { ...p, documents: updatedDocs } : p));
       } else {
         // If it's not the active project, still update the projects list if we can
@@ -1607,6 +1673,8 @@ export default function Workspace() {
         description: error instanceof Error ? error.message : String(error),
         variant: 'destructive'
       });
+    } finally {
+      endEditorPathTransition(lockId);
     }
   };
 
@@ -2774,13 +2842,16 @@ export default function Workspace() {
               isInstallable={isInstallable}
               onInstall={install}
               onDeleteArtifact={async (artifact: Artifact) => {
+                const originatingProjectId = artifact.projectId;
                 try {
                   const artPath = getArtifactFilePath(artifact);
-                  await appApi.deleteArtifact(artifact.projectId, artifact.id, artifact.artifactType);
-                  suppressEditorUnmountFlush({ filePath: artPath });
-                  setArtifacts(prev => prev.filter(a => a.id !== artifact.id));
-                  handleDocumentClose(artPath);
-                  if (activeArtifactId === artifact.id) setActiveArtifactId(undefined);
+                  await appApi.deleteArtifact(originatingProjectId, artifact.id, artifact.artifactType);
+                  if (activeProjectRef.current?.id === originatingProjectId) {
+                    suppressEditorUnmountFlush({ projectId: originatingProjectId, filePath: artPath });
+                    setArtifacts(prev => prev.filter(a => a.id !== artifact.id));
+                    handleDocumentClose(artPath);
+                    setActiveArtifactId(prev => (prev === artifact.id || prev === artPath) ? undefined : prev);
+                  }
                   toast({ title: 'Deleted', description: `Artifact "${artifact.title}" deleted` });
                 } catch (error) {
                   toast({ title: 'Error', description: String(error), variant: 'destructive' });
@@ -2891,6 +2962,7 @@ export default function Workspace() {
             onInstallPandoc={handleInstallPandoc}
             enableAiAutocomplete={globalSettings?.enableAiAutocomplete}
             onSendPrompt={handleSendPrompt}
+            isActiveDocTransitioning={isActiveDocTransitioning}
           />
         </div>
 
@@ -2949,26 +3021,33 @@ export default function Workspace() {
             .filter(f => f.startsWith(`${getArtifactDirectory(selectedArtifactTypeToCreate)}/`))
             .map(f => f.slice(getArtifactDirectory(selectedArtifactTypeToCreate).length + 1))}
           onSubmit={async (title, subfolder) => {
-            if (!activeProject) return;
+            const originatingProjectId = activeProjectRef.current?.id;
+            if (!originatingProjectId) return;
+            const artifactType = selectedArtifactTypeToCreate;
             setShowCreateArtifactDialog(false);
             try {
-              const artifact = await appApi.createArtifact(activeProject.id, selectedArtifactTypeToCreate, title, subfolder);
-              setArtifacts(prev => [...prev, artifact]);
-              setActiveArtifactId(artifact.id);
-              if (subfolder) {
-                const folders = await appApi.listArtifactFolders(activeProject.id).catch(() => artifactFolders);
-                setArtifactFolders(folders);
+              const artifact = await appApi.createArtifact(originatingProjectId, artifactType, title, subfolder);
+              if (activeProjectRef.current?.id === originatingProjectId) {
+                setArtifacts(prev => [...prev, artifact]);
+                setActiveArtifactId(artifact.id);
+                if (subfolder) {
+                  const folders = await appApi.listArtifactFolders(originatingProjectId).catch(() => null);
+                  if (folders && activeProjectRef.current?.id === originatingProjectId) {
+                    setArtifactFolders(folders);
+                  }
+                }
+                if (activeProjectRef.current?.id === originatingProjectId) {
+                  const fileName = getArtifactFilePath(artifact);
+                  const doc: Document = {
+                    id: fileName,
+                    name: fileName,
+                    type: 'document',
+                    content: artifact.content,
+                    confidence: artifact.confidence,
+                  };
+                  handleDocumentOpen(doc);
+                }
               }
-
-              const fileName = getArtifactFilePath(artifact);
-              const doc: Document = {
-                id: fileName,
-                name: fileName,
-                type: 'document',
-                content: artifact.content,
-                confidence: artifact.confidence,
-              };
-              handleDocumentOpen(doc);
               toast({ title: 'Artifact Created', description: `Created "${title}"` });
             } catch (e: any) {
               console.error(e);

@@ -18,8 +18,16 @@ import {
   listArtifactFolders,
   moveArtifact,
   convertFileToArtifact,
+  importArtifact,
+  renameProjectFolder,
+  deleteProjectFolder,
   reconcileArtifacts,
 } from '../../../node-backend/lib/artifacts.mjs';
+import {
+  getCommentFilePath,
+  readCommentsForPath,
+  writeCommentsForPath,
+} from '../../../node-backend/lib/comments.mjs';
 import { getProjectFiles } from '../../../node-backend/lib/projects.mjs';
 import { getProjectArtifactTemplates } from '../../../node-backend/lib/project-settings.mjs';
 import { clearEnrichmentQueue, drainEnrichmentQueue } from '../../../node-backend/lib/silent-learner/enrichment.mjs';
@@ -193,10 +201,9 @@ test('moveArtifact moves file, sidecar, and comments while preserving metadata a
   const art = await createArtifact(projectId, 'competitive_research', 'Rival Analysis');
   await updateArtifactMetadata(projectId, art.id, { confidence: 0.85, title: 'Rival Deep Dive' });
 
-  // Attach comments file
-  const commentsDir = path.join(projectPath, '.metadata', 'comments');
-  await fs.mkdir(commentsDir, { recursive: true });
-  const oldCommentsFile = path.join(commentsDir, 'competitive-research__rival-analysis.md.json');
+  // Attach comments file using canonical path-segment-preserving layout
+  const oldCommentsFile = await getCommentFilePath(projectPath, art.id);
+  await fs.mkdir(path.dirname(oldCommentsFile), { recursive: true });
   await fs.writeFile(oldCommentsFile, JSON.stringify([{ id: 'c1', text: 'Check pricing' }]), 'utf8');
 
   // Move root -> nested subfolder
@@ -208,7 +215,7 @@ test('moveArtifact moves file, sidecar, and comments while preserving metadata a
 
   // Verify old sidecar & comments moved
   await assert.rejects(() => fs.access(oldCommentsFile));
-  const newCommentsFile = path.join(commentsDir, 'competitive-research__2026__q3__rival-analysis.md.json');
+  const newCommentsFile = await getCommentFilePath(projectPath, moved1.id);
   assert.ok(JSON.parse(await fs.readFile(newCommentsFile, 'utf8')).length === 1);
 
   const sidecar = JSON.parse(
@@ -256,8 +263,8 @@ test('Regression guards: duplicate stem lookup, deep type realignment, nested de
   assert.strictEqual(realigned.artifactType, 'presentation');
 
   // 3. Nested delete removes sidecar and comments (regression for bca281bb)
-  await fs.mkdir(path.join(projectPath, '.metadata', 'comments'), { recursive: true });
-  const q1Comments = path.join(projectPath, '.metadata', 'comments', 'prds__q1__overview.md.json');
+  const q1Comments = await getCommentFilePath(projectPath, q1.id);
+  await fs.mkdir(path.dirname(q1Comments), { recursive: true });
   await fs.writeFile(q1Comments, JSON.stringify([{ id: 'c-del', text: 'Delete me' }]), 'utf8');
   await deleteArtifact(projectId, q1.id);
   await assert.rejects(() => fs.access(path.join(projectPath, 'prds', 'q1', 'overview.json')));
@@ -266,12 +273,13 @@ test('Regression guards: duplicate stem lookup, deep type realignment, nested de
   // 4. convertFileToArtifact supports subfolder, moves comments, & rejects non-.md (regression for be9f1e21)
   await fs.writeFile(path.join(projectPath, 'draft.md'), '# Blog Draft\nHello world', 'utf8');
   const draftComments = path.join(projectPath, '.metadata', 'comments', 'draft.md.json');
+  await fs.mkdir(path.dirname(draftComments), { recursive: true });
   await fs.writeFile(draftComments, JSON.stringify([{ id: 'c-conv', text: 'Keep comment' }]), 'utf8');
   const converted = await convertFileToArtifact(projectId, 'draft.md', 'blog', '2026');
   assert.strictEqual(converted.id, 'blogs/2026/draft.md');
   assert.strictEqual(converted.artifactType, 'blog');
   await assert.rejects(() => fs.access(draftComments));
-  const convertedComments = path.join(projectPath, '.metadata', 'comments', 'blogs__2026__draft.md.json');
+  const convertedComments = await getCommentFilePath(projectPath, converted.id);
   assert.strictEqual(JSON.parse(await fs.readFile(convertedComments, 'utf8')).length, 1);
 
   // 4b. Subfolder named identically to canonical root (prds/prds) is preserved
@@ -442,4 +450,102 @@ test('HTTP server endpoints handle artifact folders, moves, renames, deletes, an
   } finally {
     await stopChild(child);
   }
+});
+
+test('Major #1: importArtifact validates destination before writing and stages conversion outside project', async () => {
+  const sourceVtt = path.join(tempRoot, 'meeting-notes.vtt');
+  await fs.writeFile(sourceVtt, 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nAlice: Hello world\n', 'utf8');
+
+  const existingRootFile = path.join(projectPath, 'meeting-notes.md');
+  await fs.writeFile(existingRootFile, '# Existing Root Notes\n', 'utf8');
+
+  // Invalid subfolder must fail without touching the existing root file
+  await assert.rejects(
+    () => importArtifact(projectId, 'blog', sourceVtt, '.hidden'),
+    { statusCode: 400 }
+  );
+  assert.strictEqual(await fs.readFile(existingRootFile, 'utf8'), '# Existing Root Notes\n');
+
+  // Valid import succeeds and still preserves existing root file
+  const imported = await importArtifact(projectId, 'blog', sourceVtt, '2026/q3');
+  assert.ok(imported.id.startsWith('blogs/2026/q3/'));
+  assert.strictEqual(await fs.readFile(existingRootFile, 'utf8'), '# Existing Root Notes\n');
+  assert.ok(imported.content.includes('Hello world'));
+});
+
+test('Major #2: unambiguous comment keys isolate sibling prefixes and exact __ vs / collisions', async () => {
+  const artQ = await createArtifact(projectId, 'blog', 'Post', 'q');
+  const artQDraft = await createArtifact(projectId, 'blog', 'Post', 'q__draft');
+  const artQ1 = await createArtifact(projectId, 'blog', 'Post', 'q/1');
+  const artQUnder1 = await createArtifact(projectId, 'blog', 'Post', 'q__1');
+
+  await writeCommentsForPath(projectPath, artQ.id, [{ id: 'c-q', text: 'in q' }]);
+  await writeCommentsForPath(projectPath, artQDraft.id, [{ id: 'c-qdraft', text: 'in q__draft' }]);
+  await writeCommentsForPath(projectPath, artQ1.id, [{ id: 'c-q1', text: 'in q/1' }]);
+  await writeCommentsForPath(projectPath, artQUnder1.id, [{ id: 'c-qunder1', text: 'in q__1' }]);
+
+  // Rename blogs/q -> blogs/r must not affect blogs/q__draft or blogs/q__1
+  await renameProjectFolder(projectId, 'blogs/q', 'blogs/r');
+
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/r/post.md')).comments[0].id, 'c-q');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/r/1/post.md')).comments[0].id, 'c-q1');
+  assert.strictEqual((await readCommentsForPath(projectPath, artQDraft.id)).comments[0].id, 'c-qdraft');
+  assert.strictEqual((await readCommentsForPath(projectPath, artQUnder1.id)).comments[0].id, 'c-qunder1');
+
+  // Delete blogs/r must not delete comments for blogs/q__draft or blogs/q__1
+  await deleteProjectFolder(projectId, 'blogs/r');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/r/post.md')).exists, false);
+  assert.strictEqual((await readCommentsForPath(projectPath, artQDraft.id)).comments[0].id, 'c-qdraft');
+  assert.strictEqual((await readCommentsForPath(projectPath, artQUnder1.id)).comments[0].id, 'c-qunder1');
+
+  // Legacy flat comment file is preserved on read and migrated on rename
+  const legacyArt = await createArtifact(projectId, 'prd', 'Legacy Doc', 'alpha');
+  const legacyCommentPath = path.join(projectPath, '.metadata', 'comments', 'prds__alpha__legacy-doc.md.json');
+  await fs.mkdir(path.dirname(legacyCommentPath), { recursive: true });
+  await fs.writeFile(legacyCommentPath, JSON.stringify([{ id: 'c-legacy', text: 'legacy note' }]), 'utf8');
+  assert.strictEqual((await readCommentsForPath(projectPath, legacyArt.id)).comments[0].id, 'c-legacy');
+
+  await renameProjectFolder(projectId, 'prds/alpha', 'prds/beta');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'prds/beta/legacy-doc.md')).comments[0].id, 'c-legacy');
+  await assert.rejects(() => fs.access(legacyCommentPath));
+});
+
+test('Major #3 & #4: folder rename/delete hold manifest lock and roll back on metadata sync failure', async (t) => {
+  if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    t.skip('Permission-based read-only test skipped when running as root');
+    return;
+  }
+
+  const art = await createArtifact(projectId, 'prd', 'Spec', 'q3');
+  const manifestPath = path.join(projectPath, '.metadata', 'artifacts.json');
+
+  // Concurrent create + rename must never leave mismatched manifest/disk state
+  await Promise.all([
+    createArtifact(projectId, 'prd', 'Concurrent Spec', 'q3'),
+    renameProjectFolder(projectId, 'prds/q3', 'prds/q4'),
+  ]);
+  const manifestAfterRace = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+  for (const entry of manifestAfterRace) {
+    await fs.access(path.join(projectPath, entry.path));
+  }
+
+  // Read-only manifest: rename must fail and roll back folder on disk
+  await fs.chmod(manifestPath, 0o444);
+  try {
+    await assert.rejects(() => renameProjectFolder(projectId, 'prds/q4', 'prds/q5'));
+  } finally {
+    await fs.chmod(manifestPath, 0o644);
+  }
+  await fs.access(path.join(projectPath, 'prds/q4/spec.md'));
+  await assert.rejects(() => fs.access(path.join(projectPath, 'prds/q5')));
+
+  // Read-only manifest: delete must fail and roll back folder on disk
+  await fs.chmod(manifestPath, 0o444);
+  try {
+    await assert.rejects(() => deleteProjectFolder(projectId, 'prds/q4'));
+  } finally {
+    await fs.chmod(manifestPath, 0o644);
+  }
+  await fs.access(path.join(projectPath, 'prds/q4/spec.md'));
+  assert.ok(art.id);
 });

@@ -1,9 +1,18 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { getProjectById } from './projects.mjs';
 import { FileService } from './files.mjs';
 import { assertSafeId, safeJoin, getSidecarPath } from './paths.mjs';
 import { isSafeKey, safeJsonParse } from './safe-json.mjs';
+import {
+  moveCommentsForPath as moveCommentsEntry,
+  removeCommentsForPath as removeCommentsEntry,
+  renameCommentsForFolder,
+  removeCommentsForFolder,
+  rollbackCommentActions,
+} from './comments.mjs';
 
 function mergeSafeSidecarFields(target, source, preserveIdentity = false) {
   if (!source || typeof source !== 'object' || Array.isArray(source)) return target;
@@ -119,6 +128,21 @@ async function withManifestLock(projectId, fn) {
   }
 }
 
+export function validateFolderPathInput(folderPath) {
+  if (typeof folderPath !== 'string' || folderPath.includes('\0') || /[\x00-\x1f\x7f]/.test(folderPath)) {
+    return null;
+  }
+  const norm = normalizeRelativePath(folderPath);
+  if (!norm) return null;
+  const segments = norm.split('/');
+  for (const seg of segments) {
+    if (!seg || seg === '.' || seg === '..' || seg.startsWith('.') || seg.includes(':')) {
+      return null;
+    }
+  }
+  return norm;
+}
+
 export function normalizeArtifactSubfolder(subfolder) {
   if (subfolder === undefined || subfolder === null || subfolder === '') {
     return '';
@@ -193,28 +217,46 @@ function extractTitleFromMarkdown(content, fallbackStem) {
   return fallbackStem.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
 }
 
+async function walkAllFiles(rootDir, canonicalProjectPath) {
+  const results = [];
+  async function walk(currentDir) {
+    let entries;
+    try {
+      entries = await fs.readdir(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.isSymbolicLink()) {
+        continue;
+      }
+      const fullPath = path.join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(fullPath);
+      } else if (entry.isFile()) {
+        const relPath = path.relative(canonicalProjectPath, fullPath).replace(/\\/g, '/');
+        if (relPath && !relPath.startsWith('..') && !path.isAbsolute(relPath)) {
+          results.push(relPath);
+        }
+      }
+    }
+  }
+  await walk(rootDir);
+  return results.sort((a, b) => a.localeCompare(b));
+}
+
 async function moveCommentsForPath(projectPath, oldRelPath, newRelPath) {
   try {
-    const commentsDir = await safeJoin(projectPath, '.metadata', 'comments');
-    const oldCommentsName = normalizeRelativePath(oldRelPath).replace(/\//g, '__') + '.json';
-    const newCommentsName = normalizeRelativePath(newRelPath).replace(/\//g, '__') + '.json';
-    const oldCommentsPath = await safeJoin(commentsDir, oldCommentsName);
-    const newCommentsPath = await safeJoin(commentsDir, newCommentsName);
-    if (oldCommentsPath !== newCommentsPath && await pathExists(oldCommentsPath)) {
-      await fs.mkdir(commentsDir, { recursive: true });
-      await fs.rename(oldCommentsPath, newCommentsPath);
-    }
+    return await moveCommentsEntry(projectPath, oldRelPath, newRelPath);
   } catch (err) {
     console.warn(`[Artifacts] Failed to move comments from ${oldRelPath} to ${newRelPath}:`, err.message);
+    return { moved: false };
   }
 }
 
 async function removeCommentsForPath(projectPath, relPath) {
   try {
-    const commentsDir = await safeJoin(projectPath, '.metadata', 'comments');
-    const commentsName = normalizeRelativePath(relPath).replace(/\//g, '__') + '.json';
-    const commentsPath = await safeJoin(commentsDir, commentsName);
-    await fs.rm(commentsPath, { force: true });
+    await removeCommentsEntry(projectPath, relPath);
   } catch (err) {
     console.warn(`[Artifacts] Failed to remove comments for ${relPath}:`, err.message);
   }
@@ -705,29 +747,36 @@ export async function updateArtifactMetadata(projectId, artifactId, updates) {
 }
 
 export async function importArtifact(projectId, artifactType, sourcePath, subfolder = '') {
-    const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
-    // 1. Import as markdown file first
-    const fileName = await FileService.importDocument(projectId, sourcePath);
     const project = await getProjectById(projectId);
-    const fullPath = await safeJoin(project.path, fileName);
-    
-    // 2. Read content to extract title
-    const content = await fs.readFile(fullPath, 'utf8');
-    const titleLine = content.split('\n').find(l => l.startsWith('# '));
-    const title = titleLine ? titleLine.replace('# ', '').trim() : path.parse(sourcePath).name;
-    
-    // 3. Create artifact
-    const artifact = await createArtifact(projectId, normType, title, subfolder);
-    artifact.content = content;
-    await saveArtifact(artifact);
-    await recordArtifactKnowledgeEvent(projectId, 'import', artifact, { source: sourcePath });
-    
-    // 4. Cleanup temporary file if it was created in the root
-    if (fileName !== artifact.path) {
-        await fs.rm(fullPath, { force: true });
+    const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
+    const folder = Object.prototype.hasOwnProperty.call(TYPE_DIRS, normType) ? TYPE_DIRS[normType] : 'artifacts';
+    const cleanSubfolder = normalizeArtifactSubfolder(subfolder);
+    const dirRel = cleanSubfolder ? `${folder}/${cleanSubfolder}` : folder;
+    // Validate destination path before converting or writing anything
+    await safeJoin(project.path, dirRel);
+
+    const stagingDir = await fs.mkdtemp(path.join(os.tmpdir(), 'productos-artifact-import-'));
+    const stagedFilePath = path.join(stagingDir, 'imported.md');
+
+    try {
+        // 1. Convert document into an isolated temporary staging file
+        await FileService.importDocument(projectId, sourcePath, { targetPath: stagedFilePath });
+
+        // 2. Read content to extract title
+        const content = await fs.readFile(stagedFilePath, 'utf8');
+        const titleLine = content.split('\n').find(l => l.startsWith('# '));
+        const title = titleLine ? titleLine.replace('# ', '').trim() : path.parse(sourcePath).name;
+
+        // 3. Create and populate artifact
+        const artifact = await createArtifact(projectId, normType, title, cleanSubfolder);
+        artifact.content = content;
+        await saveArtifact(artifact);
+        await recordArtifactKnowledgeEvent(projectId, 'import', artifact, { source: sourcePath });
+
+        return artifact;
+    } finally {
+        await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
     }
-    
-    return artifact;
 }
 
 export async function convertFileToArtifact(projectId, fileId, artifactType, subfolder = '') {
@@ -1134,6 +1183,97 @@ export async function handleFileRename(projectId, oldName, newName) {
     });
 }
 
+async function syncFolderRenameMetadata(projectId, project, oldPrefix, newPrefix, { strict = false } = {}) {
+    const { artifacts } = await readManifest(projectId);
+    const originalArtifacts = JSON.parse(JSON.stringify(artifacts));
+    const now = new Date().toISOString();
+    let changed = false;
+
+    for (const artifact of artifacts) {
+        const artPath = normalizeRelativePath(artifact.path || artifact.id);
+        if (artPath === oldPrefix || artPath.startsWith(`${oldPrefix}/`)) {
+            const suffix = artPath.slice(oldPrefix.length);
+            const updatedPath = `${newPrefix}${suffix}`;
+            const alignedType = getArtifactTypeForPath(updatedPath);
+            artifact.id = updatedPath;
+            artifact.path = updatedPath;
+            if (artifact.resource) artifact.resource = updatedPath;
+            if (alignedType) artifact.artifactType = alignedType;
+            artifact.updated = now;
+            changed = true;
+        }
+    }
+
+    let manifestWritten = false;
+    const modifiedSidecars = [];
+    let commentResult = null;
+
+    try {
+        // Write manifest first so read-only/unwritable manifest fails before touching sidecars or comments
+        if (changed) {
+            await writeManifest(projectId, artifacts);
+            manifestWritten = true;
+        }
+
+        const canonicalProjectPath = await fs.realpath(project.path).catch(() => path.resolve(project.path));
+        const newDirFull = await safeJoin(project.path, newPrefix);
+        let relFiles = [];
+        if (await pathExists(newDirFull)) {
+            relFiles = await walkAllFiles(newDirFull, canonicalProjectPath);
+            const relMdFiles = relFiles.filter((rel) => rel.toLowerCase().endsWith('.md'));
+            for (const relMdPath of relMdFiles) {
+                const jsonPath = await safeJoin(project.path, getSidecarPath(relMdPath));
+                if (await pathExists(jsonPath)) {
+                    try {
+                        const originalRaw = await fs.readFile(jsonPath, 'utf8');
+                        const sidecarData = safeJsonParse(originalRaw);
+                        if (sidecarData && typeof sidecarData === 'object' && !Array.isArray(sidecarData)) {
+                            const alignedType = getArtifactTypeForPath(relMdPath);
+                            sidecarData.id = relMdPath;
+                            sidecarData.resource = relMdPath;
+                            if (sidecarData.path) sidecarData.path = relMdPath;
+                            if (alignedType) sidecarData.artifactType = alignedType;
+                            sidecarData.updated = now;
+                            await fs.writeFile(jsonPath, JSON.stringify(sidecarData, null, 2), 'utf8');
+                            modifiedSidecars.push({ jsonPath, originalRaw });
+                        }
+                    } catch (err) {
+                        if (strict) throw err;
+                        console.warn(`[Artifacts] Failed to update sidecar for ${relMdPath}:`, err.message);
+                    }
+                }
+            }
+        }
+
+        try {
+            commentResult = await renameCommentsForFolder(project.path, oldPrefix, newPrefix, relFiles);
+        } catch (err) {
+            if (strict) throw err;
+            console.warn(`[Artifacts] Failed to rename comments for folder ${oldPrefix}:`, err.message);
+        }
+    } catch (err) {
+        if (commentResult?.actions?.length) {
+            await rollbackCommentActions(commentResult.commentsDir, commentResult.actions);
+        }
+        for (let i = modifiedSidecars.length - 1; i >= 0; i--) {
+            const { jsonPath, originalRaw } = modifiedSidecars[i];
+            await fs.writeFile(jsonPath, originalRaw, 'utf8').catch(() => {});
+        }
+        if (manifestWritten) {
+            await writeManifest(projectId, originalArtifacts).catch(() => {});
+        }
+        throw err;
+    }
+
+    if (changed) {
+        await recordArtifactKnowledgeEvent(projectId, 'rename-folder', null, {
+            from: oldPrefix,
+            to: newPrefix,
+            message: `renamed folder ${oldPrefix} -> ${newPrefix}`,
+        });
+    }
+}
+
 export async function handleFolderRename(projectId, oldFolderPath, newFolderPath) {
     return withManifestLock(projectId, async () => {
         const project = await getProjectById(projectId);
@@ -1141,84 +1281,92 @@ export async function handleFolderRename(projectId, oldFolderPath, newFolderPath
         const newPrefix = normalizeRelativePath(newFolderPath);
         if (!oldPrefix || !newPrefix || oldPrefix === newPrefix) return;
 
-        const { artifacts } = await readManifest(projectId);
-        const now = new Date().toISOString();
-        let changed = false;
+        await syncFolderRenameMetadata(projectId, project, oldPrefix, newPrefix, { strict: false });
+    });
+}
 
-        for (const artifact of artifacts) {
-            const artPath = normalizeRelativePath(artifact.path || artifact.id);
-            if (artPath === oldPrefix || artPath.startsWith(`${oldPrefix}/`)) {
-                const suffix = artPath.slice(oldPrefix.length);
-                const updatedPath = `${newPrefix}${suffix}`;
-                const alignedType = getArtifactTypeForPath(updatedPath);
-                artifact.id = updatedPath;
-                artifact.path = updatedPath;
-                if (artifact.resource) artifact.resource = updatedPath;
-                if (alignedType) artifact.artifactType = alignedType;
-                artifact.updated = now;
-                changed = true;
+export async function renameProjectFolder(projectId, oldFolderPath, newFolderPath) {
+    const oldNorm = validateFolderPathInput(oldFolderPath);
+    const newNorm = validateFolderPathInput(newFolderPath);
+    if (!oldNorm || !newNorm) {
+        const err = new Error('Invalid folder path');
+        err.statusCode = 400;
+        throw err;
+    }
+    if (isCanonicalArtifactRoot(oldNorm)) {
+        const err = new Error('Cannot rename built-in artifact root folder');
+        err.statusCode = 400;
+        throw err;
+    }
+    const oldTop = oldNorm.split('/')[0];
+    const newTop = newNorm.split('/')[0];
+    const isArtFolder = isArtifactFolder(oldTop);
+    if (oldNorm === newNorm) {
+        return { oldPath: oldNorm, newPath: newNorm, isArtifactFolder: isArtFolder };
+    }
+    const isCaseInsensitiveFs = process.platform === 'darwin' || process.platform === 'win32';
+    if (
+        newNorm.startsWith(`${oldNorm}/`) ||
+        (isCaseInsensitiveFs && newNorm.toLowerCase().startsWith(`${oldNorm.toLowerCase()}/`))
+    ) {
+        const err = new Error('Cannot move a folder into itself or one of its subfolders');
+        err.statusCode = 400;
+        throw err;
+    }
+    if (isArtFolder) {
+        if (normalizeArtifactFolder(newTop) !== normalizeArtifactFolder(oldTop) || !newNorm.includes('/')) {
+            const err = new Error('Artifact subfolders must stay inside their category folder');
+            err.statusCode = 400;
+            throw err;
+        }
+    }
+
+    return withManifestLock(projectId, async () => {
+        const project = await getProjectById(projectId);
+        const source = await safeJoin(project.path, oldNorm);
+        const target = await safeJoin(project.path, newNorm);
+
+        let sourceStat;
+        try {
+            sourceStat = await fs.stat(source);
+        } catch (err) {
+            if (err?.code === 'ENOENT') {
+                const notFound = new Error('Source folder not found');
+                notFound.statusCode = 404;
+                throw notFound;
             }
+            throw err;
+        }
+        if (!sourceStat.isDirectory()) {
+            const notDir = new Error('Source path is not a folder');
+            notDir.statusCode = 400;
+            throw notDir;
         }
 
-        // Update all .json sidecars inside the renamed directory tree
         try {
-            const canonicalProjectPath = await fs.realpath(project.path).catch(() => path.resolve(project.path));
-            const newDirFull = await safeJoin(project.path, newPrefix);
-            if (await pathExists(newDirFull)) {
-                const relMdFiles = await walkMarkdownFiles(newDirFull, canonicalProjectPath);
-                for (const relMdPath of relMdFiles) {
-                    const jsonPath = await safeJoin(project.path, getSidecarPath(relMdPath));
-                    if (await pathExists(jsonPath)) {
-                        try {
-                            const sidecarData = safeJsonParse(await fs.readFile(jsonPath, 'utf8'));
-                            if (sidecarData && typeof sidecarData === 'object' && !Array.isArray(sidecarData)) {
-                                const alignedType = getArtifactTypeForPath(relMdPath);
-                                sidecarData.id = relMdPath;
-                                sidecarData.resource = relMdPath;
-                                if (sidecarData.path) sidecarData.path = relMdPath;
-                                if (alignedType) sidecarData.artifactType = alignedType;
-                                sidecarData.updated = now;
-                                await fs.writeFile(jsonPath, JSON.stringify(sidecarData, null, 2), 'utf8');
-                            }
-                        } catch (err) {
-                            console.warn(`[Artifacts] Failed to update sidecar for ${relMdPath}:`, err.message);
-                        }
-                    }
-                }
+            const targetStat = await fs.lstat(target);
+            if (!(sourceStat.dev === targetStat.dev && sourceStat.ino === targetStat.ino)) {
+                const conflict = new Error('Destination folder already exists');
+                conflict.statusCode = 409;
+                throw conflict;
             }
         } catch (err) {
-            console.warn(`[Artifacts] Failed to walk renamed folder ${newPrefix}:`, err.message);
+            if (err?.code !== 'ENOENT') throw err;
         }
 
-        // Rename comment files matching the folder prefix
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.rename(source, target);
+
         try {
-            const commentsDir = await safeJoin(project.path, '.metadata', 'comments');
-            if (await pathExists(commentsDir)) {
-                const oldCommentPrefix = oldPrefix.replace(/\//g, '__') + '__';
-                const newCommentPrefix = newPrefix.replace(/\//g, '__') + '__';
-                const entries = await fs.readdir(commentsDir);
-                for (const entry of entries) {
-                    if (entry.startsWith(oldCommentPrefix) && entry.endsWith('.json')) {
-                        const updatedName = newCommentPrefix + entry.slice(oldCommentPrefix.length);
-                        await fs.rename(
-                            await safeJoin(commentsDir, entry),
-                            await safeJoin(commentsDir, updatedName)
-                        );
-                    }
-                }
-            }
-        } catch (err) {
-            console.warn(`[Artifacts] Failed to rename comments for folder ${oldPrefix}:`, err.message);
-        }
-
-        if (changed) {
-            await writeManifest(projectId, artifacts);
-            await recordArtifactKnowledgeEvent(projectId, 'rename-folder', null, {
-                from: oldPrefix,
-                to: newPrefix,
-                message: `renamed folder ${oldPrefix} -> ${newPrefix}`,
+            await syncFolderRenameMetadata(projectId, project, oldNorm, newNorm, { strict: true });
+        } catch (syncErr) {
+            await fs.rename(target, source).catch((rollbackErr) => {
+                console.error('[Artifacts] Failed to roll back folder rename:', rollbackErr.message);
             });
+            throw syncErr;
         }
+
+        return { oldPath: oldNorm, newPath: newNorm, isArtifactFolder: isArtFolder };
     });
 }
 
@@ -1243,21 +1391,110 @@ export async function handleFolderDelete(projectId, folderPath) {
             });
         }
 
-        // Clean up any orphaned comment files inside the deleted folder
+        const deletedRelFiles = artifacts
+            .map((a) => normalizeRelativePath(a.path || a.id))
+            .filter((p) => p.startsWith(`${prefix}/`));
+
         try {
-            const commentsDir = await safeJoin(project.path, '.metadata', 'comments');
-            if (await pathExists(commentsDir)) {
-                const commentPrefix = prefix.replace(/\//g, '__') + '__';
-                const entries = await fs.readdir(commentsDir);
-                for (const entry of entries) {
-                    if (entry.startsWith(commentPrefix) && entry.endsWith('.json')) {
-                        await fs.rm(await safeJoin(commentsDir, entry), { force: true });
-                    }
-                }
-            }
+            await removeCommentsForFolder(project.path, prefix, deletedRelFiles);
         } catch (err) {
             console.warn(`[Artifacts] Failed to clean up comments for deleted folder ${prefix}:`, err.message);
         }
+    });
+}
+
+export async function deleteProjectFolder(projectId, folderPath) {
+    const folderNorm = validateFolderPathInput(folderPath);
+    if (!folderNorm) {
+        const err = new Error('Invalid folder_path');
+        err.statusCode = 400;
+        throw err;
+    }
+    if (isCanonicalArtifactRoot(folderNorm)) {
+        const err = new Error('Cannot delete built-in artifact root folder');
+        err.statusCode = 400;
+        throw err;
+    }
+    const isArtFolder = isArtifactFolder(folderNorm.split('/')[0]);
+
+    return withManifestLock(projectId, async () => {
+        const project = await getProjectById(projectId);
+        const canonicalRoot = await fs.realpath(project.path).catch(() => path.resolve(project.path));
+        const target = await safeJoin(project.path, folderNorm);
+        if (target === canonicalRoot) {
+            const err = new Error('Cannot delete project root directory');
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const { artifacts } = await readManifest(projectId);
+        const originalArtifacts = JSON.parse(JSON.stringify(artifacts));
+        const remaining = artifacts.filter((artifact) => {
+            const artPath = normalizeRelativePath(artifact.path || artifact.id);
+            return artPath !== folderNorm && !artPath.startsWith(`${folderNorm}/`);
+        });
+
+        let targetExists = false;
+        let deletedRelFiles = [];
+        try {
+            const stat = await fs.lstat(target);
+            targetExists = true;
+            if (stat.isDirectory()) {
+                deletedRelFiles = await walkAllFiles(target, canonicalRoot);
+            } else {
+                deletedRelFiles = [folderNorm];
+            }
+        } catch (err) {
+            if (err?.code !== 'ENOENT') throw err;
+        }
+
+        // Also include manifest paths under this folder in case of legacy comments
+        for (const a of artifacts) {
+            const p = normalizeRelativePath(a.path || a.id);
+            if (p.startsWith(`${folderNorm}/`) && !deletedRelFiles.includes(p)) {
+                deletedRelFiles.push(p);
+            }
+        }
+
+        // Stage the directory atomically on the same filesystem so rollback is instant if metadata sync fails
+        let stagedTarget = null;
+        if (targetExists) {
+            stagedTarget = path.join(path.dirname(target), `.deleting-${randomUUID()}`);
+            await fs.rename(target, stagedTarget);
+        }
+
+        let manifestWritten = false;
+        try {
+            if (remaining.length !== artifacts.length) {
+                await writeManifest(projectId, remaining);
+                manifestWritten = true;
+            }
+            await removeCommentsForFolder(project.path, folderNorm, deletedRelFiles);
+            if (stagedTarget) {
+                await fs.rm(stagedTarget, { recursive: true, force: true });
+                stagedTarget = null;
+            }
+        } catch (syncErr) {
+            if (manifestWritten) {
+                await writeManifest(projectId, originalArtifacts).catch(() => {});
+            }
+            if (stagedTarget) {
+                await fs.rename(stagedTarget, target).catch((rollbackErr) => {
+                    console.error('[Artifacts] Failed to roll back folder delete:', rollbackErr.message);
+                });
+            }
+            throw syncErr;
+        }
+
+        if (remaining.length !== artifacts.length) {
+            await recordArtifactKnowledgeEvent(projectId, 'delete-folder', null, {
+                folder: folderNorm,
+                removedCount: artifacts.length - remaining.length,
+                message: `deleted folder ${folderNorm}`,
+            });
+        }
+
+        return { folderPath: folderNorm, isArtifactFolder: isArtFolder };
     });
 }
 

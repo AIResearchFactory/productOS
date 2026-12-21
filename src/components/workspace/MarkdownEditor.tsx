@@ -136,6 +136,7 @@ interface MarkdownEditorProps {
   artifactKind?: string;
   onOpenFile?: (fileName: string, hash?: string) => void;
   knownFiles?: string[];
+  isPathTransitioning?: boolean;
 }
 
 type EditorMode = 'rich' | 'raw' | 'layout';
@@ -148,6 +149,7 @@ export default function MarkdownEditor({
   artifactKind,
   onOpenFile,
   knownFiles = [],
+  isPathTransitioning = false,
 }: MarkdownEditorProps) {
   const resolvedArtifactKind = artifactKind || detectArtifactKind(activeDoc.name || activeDoc.id || '');
   const [content, setContent] = useState(activeDoc.content || '');
@@ -165,7 +167,12 @@ export default function MarkdownEditor({
   const [showCommentsPanel, setShowCommentsPanel] = useState(false);
   const [hasCustomTemplate, setHasCustomTemplate] = useState<boolean>(false);
   const [allowHtmlScripts, setAllowHtmlScripts] = useState<boolean>(false);
+  const [isTransitionLocked, setIsTransitionLocked] = useState(false);
   const lastActiveDocIdRef = useRef<string | null>(null);
+  const transitionLocksRef = useRef<Set<string>>(new Set());
+  const isEditLocked = Boolean(isPathTransitioning || isTransitionLocked);
+  const isLockedRef = useRef(isEditLocked);
+  isLockedRef.current = isEditLocked;
 
   useEffect(() => {
     if (!projectId) {
@@ -252,7 +259,8 @@ export default function MarkdownEditor({
   }, [content, hasChanges, projectId, activeDoc.name]);
 
   useEffect(() => {
-    const matchesTarget = (detail?: { filePath?: string; folderPrefix?: string }) => {
+    const matchesTarget = (detail?: { projectId?: string; filePath?: string; folderPrefix?: string }) => {
+      if (detail?.projectId && detail.projectId !== projectIdRef.current) return false;
       const docName = activeDocNameRef.current;
       if (!docName) return false;
       if (!detail?.filePath && !detail?.folderPrefix) return true;
@@ -261,34 +269,69 @@ export default function MarkdownEditor({
       return false;
     };
 
+    const handleTransitionLock = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        lockId?: string;
+        locked?: boolean;
+        projectId?: string;
+        filePath?: string;
+        folderPrefix?: string;
+      }>).detail;
+      if (!detail?.lockId) return;
+      if (detail.locked) {
+        if (matchesTarget(detail)) {
+          transitionLocksRef.current.add(detail.lockId);
+          isLockedRef.current = true;
+          setIsTransitionLocked(true);
+        }
+      } else {
+        transitionLocksRef.current.delete(detail.lockId);
+        const stillLocked = transitionLocksRef.current.size > 0;
+        isLockedRef.current = Boolean(isPathTransitioning || stillLocked);
+        setIsTransitionLocked(stillLocked);
+      }
+    };
+
     const handleFlushEditor = (e: Event) => {
-      const detail = (e as CustomEvent<{ filePath?: string; folderPrefix?: string; promises?: Promise<unknown>[] }>).detail;
+      const detail = (e as CustomEvent<{ projectId?: string; filePath?: string; folderPrefix?: string; promises?: Promise<unknown>[] }>).detail;
       if (!matchesTarget(detail)) return;
       if (hasChangesRef.current && projectIdRef.current && activeDocNameRef.current && !suppressFlushRef.current) {
-        hasChangesRef.current = false;
-        setHasChanges(false);
+        const targetProjectId = projectIdRef.current;
+        const targetFileName = activeDocNameRef.current;
+        const contentToSave = contentRef.current;
         const promise = appApi
-          .writeMarkdownFile(projectIdRef.current, activeDocNameRef.current, contentRef.current)
-          .catch(() => {});
+          .writeMarkdownFile(targetProjectId, targetFileName, contentToSave)
+          .then(() => {
+            if (
+              projectIdRef.current === targetProjectId &&
+              activeDocNameRef.current === targetFileName &&
+              contentRef.current === contentToSave
+            ) {
+              hasChangesRef.current = false;
+              setHasChanges(false);
+            }
+          });
         detail?.promises?.push(promise);
       }
     };
 
     const handleSuppressFlush = (e: Event) => {
-      const detail = (e as CustomEvent<{ filePath?: string; folderPrefix?: string }>).detail;
+      const detail = (e as CustomEvent<{ projectId?: string; filePath?: string; folderPrefix?: string }>).detail;
       if (matchesTarget(detail)) {
         suppressFlushRef.current = true;
         hasChangesRef.current = false;
       }
     };
 
+    window.addEventListener('productos:editor-transition-lock', handleTransitionLock);
     window.addEventListener('productos:flush-active-editor', handleFlushEditor);
     window.addEventListener('productos:suppress-editor-flush', handleSuppressFlush);
     return () => {
+      window.removeEventListener('productos:editor-transition-lock', handleTransitionLock);
       window.removeEventListener('productos:flush-active-editor', handleFlushEditor);
       window.removeEventListener('productos:suppress-editor-flush', handleSuppressFlush);
     };
-  }, []);
+  }, [isPathTransitioning]);
 
   // Flush unsaved edits on unmount when editor key changes on tab switch
   useEffect(() => {
@@ -305,6 +348,7 @@ export default function MarkdownEditor({
   const { suggestion, requestCompletion, dismiss } = useAiCompletion(projectId, aiAutocompleteEnabled);
 
   const handleAiSuggestionAccepted = (text: string) => {
+    if (isLockedRef.current) return;
     // Append the suggestion to current content (simplistic approach for now)
     // In a real Tiptap integration, the editor would handle the insertion
     // But we need to update the parent state too
@@ -438,6 +482,7 @@ ${selectedText}`;
   // Content change handlers
   // ────────────────────────────────────────────────────────────────
   const handleContentChange = useCallback((newContent: string) => {
+    if (isLockedRef.current) return;
     setContent(newContent);
     setHasChanges(true);
     lastChangeTime.current = Date.now();
@@ -469,9 +514,13 @@ ${selectedText}`;
       return;
     }
     setLoading(true);
+    const contentToSave = content;
     try {
-      await appApi.writeMarkdownFile(projectId, activeDoc.name, content);
-      setHasChanges(false);
+      await appApi.writeMarkdownFile(projectId, activeDoc.name, contentToSave);
+      if (contentRef.current === contentToSave) {
+        hasChangesRef.current = false;
+        setHasChanges(false);
+      }
       telemetryApi.track('file.edited');
       if (!silent) toast({ title: 'Success', description: 'Document saved successfully' });
     } catch (error) {
@@ -1175,7 +1224,7 @@ Respond ONLY with a raw JSON array of exactly ${slideCount} objects. No markdown
                 <Button
                   size="sm"
                   onClick={() => handleSave()}
-                  disabled={loading}
+                  disabled={loading || isEditLocked}
                   className="h-8 gap-2 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold whitespace-nowrap"
                 >
                   <Save className="w-3.5 h-3.5" />
@@ -1243,11 +1292,12 @@ Respond ONLY with a raw JSON array of exactly ${slideCount} objects. No markdown
               onToggleCommentsPanel={setShowCommentsPanel}
               onOpenFile={onOpenFile}
               knownFiles={knownFiles}
+              readOnly={isEditLocked}
             />
           </div>
         )
       ) : mode === 'layout' ? (
-        <div className="relative flex-1 overflow-hidden bg-transparent border-0 shadow-none mx-0 my-0">
+        <div className={`relative flex-1 overflow-hidden bg-transparent border-0 shadow-none mx-0 my-0 ${isEditLocked ? 'pointer-events-none opacity-80' : ''}`}>
           <SlideLayoutEditor
             content={content}
             onChange={handleContentChange}
@@ -1264,6 +1314,7 @@ Respond ONLY with a raw JSON array of exactly ${slideCount} objects. No markdown
               <Textarea
                 value={content}
                 onChange={(e) => handleContentChange(e.target.value)}
+                readOnly={isEditLocked}
                 className="h-[calc(100vh-260px)] min-h-[420px] resize-none border-0 bg-transparent p-0 font-mono text-sm focus-visible:ring-0"
                 placeholder={isHtml ? 'Start writing your HTML here...' : 'Start writing your markdown here...'}
               />

@@ -75,6 +75,7 @@ interface MainPanelProps {
   enableAiAutocomplete?: boolean;
   onArtifactUpdate?: () => void;
   onSendPrompt?: (prompt: string, reset?: boolean) => void;
+  isActiveDocTransitioning?: boolean;
 }
 
 export default function MainPanel({
@@ -109,7 +110,8 @@ export default function MainPanel({
   enableAiAutocomplete,
   onArtifactUpdate,
   onSendPrompt,
-  artifacts = []
+  artifacts = [],
+  isActiveDocTransitioning = false
 }: MainPanelProps) {
   const [layoutMode, setLayoutMode] = useState<'split' | 'full' | 'hidden' | 'chat-focused'>(showChat ? 'split' : 'hidden');
   const [peekFilePath, setPeekFilePath] = useState<string | null>(null);
@@ -499,6 +501,7 @@ export default function MainPanel({
                             }
                           }}
                           knownFiles={activeProject?.documents?.map(d => d.name || d.id) || []}
+                          isPathTransitioning={isActiveDocTransitioning}
                         />
                       );
                     })()

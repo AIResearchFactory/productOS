@@ -5,6 +5,7 @@ import { getProjectById } from './projects.mjs';
 import { safeJoin } from './paths.mjs';
 import { safeJsonParse } from './safe-json.mjs';
 import * as ArtifactService from './artifacts.mjs';
+import { readCommentsForPath, writeCommentsForPath } from './comments.mjs';
 
 class FileWatcherService {
   constructor() {
@@ -158,20 +159,10 @@ class FileWatcherService {
       // Auto-resolve comments that are no longer present in the updated file content
       if (event === 'change' || event === 'add') {
         try {
-          const commentsDir = await safeJoin(project.path, '.metadata', 'comments');
-          const sanitizedName = relativePath.replace(/\//g, '__') + '.json';
-          const commentsFilePath = await safeJoin(commentsDir, sanitizedName);
+          const { comments, exists } = await readCommentsForPath(project.path, relativePath);
 
-          let fileContentComments;
-          try {
-            fileContentComments = await fs.readFile(commentsFilePath, 'utf8');
-          } catch (e) {
-            // File doesn't exist, no comments to resolve
-          }
-
-          if (fileContentComments) {
+          if (exists && Array.isArray(comments)) {
             const content = await fs.readFile(filePath, 'utf8');
-            const comments = safeJsonParse(fileContentComments);
             let changed = false;
             const updatedComments = comments.map(c => {
               if (c.status === 'open' && c.anchorText) {
@@ -189,7 +180,7 @@ class FileWatcherService {
             });
 
             if (changed) {
-              await fs.writeFile(commentsFilePath, JSON.stringify(updatedComments, null, 2), 'utf8');
+              await writeCommentsForPath(project.path, relativePath, updatedComments);
               console.log(`[Watcher] Auto-resolved comments in ${relativePath} because their anchor text was removed or changed.`);
             }
           }
