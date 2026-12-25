@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Data Ownership & Privacy — ProductOS | Private AI for PMs</title>
+    <title>Private AI for Product Managers & Local Data Ownership</title>
     <meta name="description"
         content="Your research, your rules. Learn how ProductOS ensures complete data ownership through local storage, plain Markdown formats, and AES-256-GCM encryption. Zero vendor lock-in for your strategic work." />
     <meta name="keywords" content="AI data ownership, private LLM workspace, local-first AI, markdown research, encrypted API keys, AES-256 AI, secure product research" />
@@ -13,7 +13,7 @@
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://productos-app.site/data-ownership.html" />
-    <meta property="og:title" content="Data Ownership & Privacy — ProductOS | Private AI for PMs" />
+    <meta property="og:title" content="Private AI for Product Managers & Local Data Ownership" />
     <meta property="og:description" content="Your research, your rules. ProductOS stores everything locally as human-readable Markdown. Zero vendor lock-in." />
     <meta property="og:image" content="https://productos-app.site/assets/og-card.png" />
     <meta property="og:image:width" content="1200" />
@@ -23,7 +23,7 @@
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://productos-app.site/data-ownership.html" />
-    <meta name="twitter:title" content="Data Ownership & Privacy — ProductOS | Private AI for PMs" />
+    <meta name="twitter:title" content="Private AI for Product Managers & Local Data Ownership" />
     <meta name="twitter:description" content="Your research, your rules. ProductOS stores everything locally as human-readable Markdown. Zero vendor lock-in." />
     <meta name="twitter:image" content="https://productos-app.site/assets/og-card.png" />
 
@@ -111,44 +111,39 @@
     </nav>
 
     <!-- ═══════════════════════════════════════ DATA SECTION ════ -->
-    <section id="data-ownership" style="padding-top: 140px;">
+    <section id="data-ownership" style="padding-top: 140px; padding-bottom: 100px;">
         <div class="container">
-            <div class="data-grid reveal">
+            <div class="reveal" style="max-width: 820px; margin-bottom: 56px;">
+                <div class="section-label">Data Ownership &amp; Privacy</div>
+                <h1 class="hero-headline" style="margin-bottom: 20px;">100% Local Data Ownership for Product Specs &amp; PRDs</h1>
+                <p class="section-sub" style="margin: 0;">Your PRDs, research notes, meeting transcripts, and AI chat logs belong on your machine—not inside a vendor's proprietary cloud database. Here is the exact privacy architecture behind ProductOS.</p>
+            </div>
+
+            <!-- Section 1: Plain Markdown Files -->
+            <div class="data-grid reveal" style="margin-bottom: 72px;">
                 <div class="data-text">
-                    <div class="section-label">Data Ownership</div>
-                    <h1>Your research, your rules.<br />Forever.</h1>
-                    <p>Unlike other AI tools, ProductOS stores everything as plain Markdown files on your machine. No
-                        proprietary databases. No cloud subscriptions that can disappear. No vendor lock-in. Your
-                        research is human-readable, Git-friendly, and fully portable.</p>
+                    <h2 style="font-size: 2rem; margin-bottom: 16px;">Plain Markdown Files — Zero Vendor Lock-In</h2>
+                    <p>Unlike cloud PM platforms, ProductOS stores everything as plain Markdown and JSON files on your local filesystem. There is no proprietary database, no cloud subscription that can disappear, and no export friction. Open any file in VS Code, Obsidian, or Claude Code directly.</p>
                     <div class="data-bullet-list">
                         <div class="data-bullet">
                             <span class="bullet-icon teal">📁</span>
                             <div>
-                                <strong>Local Storage Only</strong>
-                                <span>All files live on your filesystem — projects, chats, notes, and configs</span>
-                            </div>
-                        </div>
-                        <div class="data-bullet">
-                            <span class="bullet-icon teal">🔐</span>
-                            <div>
-                                <strong>AES-256-GCM Encryption</strong>
-                                <span>API keys encrypted at rest. No credentials ever leave your machine in
-                                    plaintext</span>
+                                <strong>Local Filesystem Storage</strong>
+                                <span>All projects, PRDs, chats, notes, transcripts, and Silent Learner indexes live directly on your computer</span>
                             </div>
                         </div>
                         <div class="data-bullet">
                             <span class="bullet-icon teal">📝</span>
                             <div>
                                 <strong>Plain Markdown Format</strong>
-                                <span>Open any file in VS Code, Obsidian, or any text editor. No lock-in
-                                    whatsoever</span>
+                                <span>Human-readable <code>.md</code> files work seamlessly with VS Code, Obsidian, Git, and CLI tools like Claude Code</span>
                             </div>
                         </div>
                         <div class="data-bullet">
                             <span class="bullet-icon teal">🌿</span>
                             <div>
-                                <strong>Git-Ready</strong>
-                                <span>Version control your research. Share with teammates via any Git host</span>
+                                <strong>Git-Ready Team Sharing</strong>
+                                <span>Version control your product specs and share context across teammates via any Git repository or shared folder</span>
                             </div>
                         </div>
                     </div>
@@ -174,6 +169,75 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Section 2: AES-256-GCM Encrypted API Keys -->
+            <div class="reveal" style="background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-xl); padding: 40px; margin-bottom: 48px;">
+                <h2 style="font-size: 1.75rem; color: var(--teal); margin-bottom: 16px;">AES-256-GCM Encrypted API Keys</h2>
+                <p style="color: var(--text-secondary); line-height: 1.7; margin-bottom: 20px;">
+                    API keys and provider secrets are encrypted at rest with <strong>AES-256-GCM</strong> and stored locally in <code>secrets.encrypted.json</code>—never committed in plaintext and never uploaded to a ProductOS server.
+                </p>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px;">
+                    <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px;">
+                        <strong style="display: block; color: var(--text-primary); margin-bottom: 8px;">Native OS Keychain</strong>
+                        <span style="color: var(--text-secondary); font-size: 0.95rem; line-height: 1.6;">The master encryption key is stored in macOS Keychain, Windows Credential Manager, or Linux Secret Service (<code>secret-tool</code>).</span>
+                    </div>
+                    <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px;">
+                        <strong style="display: block; color: var(--text-primary); margin-bottom: 8px;">Linux Fallback Handling</strong>
+                        <span style="color: var(--text-secondary); font-size: 0.95rem; line-height: 1.6;">On headless Linux environments without <code>secret-tool</code>, the key falls back to a user-only file at <code>~/.productos_key</code> (<code>0600</code> permissions). Secrets remain AES-256-GCM encrypted.</span>
+                    </div>
+                    <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px;">
+                        <strong style="display: block; color: var(--text-primary); margin-bottom: 8px;">Zero Plaintext Leaks</strong>
+                        <span style="color: var(--text-secondary); font-size: 0.95rem; line-height: 1.6;">Your Anthropic, OpenAI, or Gemini keys are only decrypted in local memory when calling the provider you actively choose.</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 3: What Leaves Your Machine (and What Doesn't) -->
+            <div class="reveal" style="background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-xl); padding: 40px; margin-bottom: 48px;">
+                <h2 style="font-size: 1.75rem; color: var(--teal); margin-bottom: 16px;">What Leaves Your Machine (and What Doesn't)</h2>
+                <p style="color: var(--text-secondary); line-height: 1.7; margin-bottom: 24px;">
+                    We believe privacy claims should be specific and auditable. Here is exactly what stays local and what is sent over the network, matching our <a href="faq.html" class="link-more">FAQ documentation</a>:
+                </p>
+                <div style="overflow-x: auto; -webkit-overflow-scrolling: touch;">
+                    <table class="specs-table" style="min-width: 620px;">
+                        <thead>
+                            <tr>
+                                <th scope="col">Data Type</th>
+                                <th scope="col">Leaves Your Machine?</th>
+                                <th scope="col">Details</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>PRDs, notes, transcripts &amp; chats</td>
+                                <td>Not for storage (opt-in hosted enrichment only)</td>
+                                <td>Stored strictly on your local hard drive as plain Markdown and JSON with zero ProductOS cloud document storage. Separate from local storage, saving a Markdown file can send its document content to your active cloud AI provider for Silent Learner processing when <code>silentLearner.allowHostedEnrichment</code> is enabled (not enabled by default).</td>
+                            </tr>
+                            <tr>
+                                <td>Cloud LLM prompts (when selected)</td>
+                                <td>Only to your chosen AI provider</td>
+                                <td>When using Claude, OpenAI, Gemini, or a Hosted API, chat messages, explicit <code>@file</code> references, and automatically included system-prompt excerpts from <code>README.md</code> and <code>research_log.md</code> are sent directly to that provider's API.</td>
+                            </tr>
+                            <tr>
+                                <td>Local LLM inference (Ollama / LM Studio)</td>
+                                <td>No — 100% offline</td>
+                                <td>Prompts stay on <code>localhost</code>. Silent Learner deep enrichment uses local heuristic extraction when Auto Router is selected with hosted enrichment off, or local Ollama when active.</td>
+                            </tr>
+                            <tr>
+                                <td>Usage telemetry (GA4)</td>
+                                <td>Optional (opt-out in Settings)</td>
+                                <td>Basic Google Analytics usage telemetry includes a persistent install ID (pseudonymous, not document contents) and can be disabled anytime under <strong>Anonymous Usage Analytics</strong> in settings.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="btn-group reveal" style="display: flex; flex-wrap: wrap; gap: 16px; justify-content: center;">
+                <a href="https://www.npmjs.com/package/productos" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer" data-location="data_ownership_cta">Run Private Workspace via npm</a>
+                <a href="faq.html" class="btn btn-ghost btn-lg">Read Full Privacy FAQ</a>
+                <a href="compare.html" class="btn btn-ghost btn-lg">Compare Tools</a>
+            </div>
         </div>
     </section>
 
@@ -192,6 +256,8 @@
                         <a href="index.html#use-cases">Use Cases</a>
                         <a href="features.html">Features</a>
                         <a href="compare.html">Compare</a>
+                        <a href="vs-chatgpt.html">vs. ChatGPT</a>
+                        <a href="vs-claude.html">ProductOS + Claude</a>
                         <a href="features.html#integrations">Integrations</a>
                     </div>
                     <div class="footer-links-col">

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Frequently Asked Questions — ProductOS</title>
+    <title>ProductOS FAQ: Pricing, Ollama, Privacy & MCP Setup</title>
     <meta name="description"
         content="Explicit FAQs about ProductOS: pricing, local-first data privacy, local LLM support (Ollama), and context retention for Product Managers." />
     <meta name="keywords" content="ProductOS FAQ, is ProductOS free, local LLM product management, ProductOS privacy, Ollama integration, PRD AI automation" />
@@ -14,7 +14,7 @@
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://productos-app.site/faq.html" />
-    <meta property="og:title" content="Frequently Asked Questions — ProductOS" />
+    <meta property="og:title" content="ProductOS FAQ: Pricing, Ollama, Privacy & MCP Setup" />
     <meta property="og:description" content="All your questions answered about ProductOS: pricing, privacy, local LLMs, and setup." />
     <meta property="og:image" content="https://productos-app.site/assets/og-card.png" />
     <meta property="og:image:width" content="1200" />
@@ -24,7 +24,7 @@
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://productos-app.site/faq.html" />
-    <meta name="twitter:title" content="Frequently Asked Questions — ProductOS" />
+    <meta name="twitter:title" content="ProductOS FAQ: Pricing, Ollama, Privacy & MCP Setup" />
     <meta name="twitter:description" content="All your questions answered about ProductOS: pricing, privacy, local LLMs, and setup." />
     <meta name="twitter:image" content="https://productos-app.site/assets/og-card.png" />
 
@@ -36,10 +36,10 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "Is ProductOS free?",
+          "name": "Is ProductOS free? How does pricing work?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes, ProductOS is 100% free and open-source under the Apache-2.0 license. There are no subscriptions, hidden tiers, or usage limits."
+            "text": "Yes — ProductOS is completely free and open-source under the Apache-2.0 license, with no paid tiers, subscriptions, or usage limits. It works with any existing subscription or API key you already have for your selected AI model (such as Claude / Claude Code, OpenAI, or Gemini), or completely free offline using local models via Ollama or LM Studio."
           }
         },
         {
@@ -72,6 +72,14 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "Standard web interfaces lack persistent local context and project file organization. ProductOS automatically organizes your workspace into projects, binds local document context to prompts, supports visual drag-and-drop workflow automations, and lets you switch between Claude, GPT-4, Gemini, and Ollama seamlessly in one UI."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does ProductOS replace Claude / Claude Code or work with it?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "ProductOS works with Claude and Claude Code—it is designed to complement them, not replace them. It wraps your Claude workflow in a visual, easy-to-use PM harness with a persistent local Markdown workspace, the Silent Learner context engine, drag-and-drop research workflows, reusable agent Skills, and MCP integrations for Jira, GitHub, Notion, and Slack. You can connect your Anthropic API key (AES-256-GCM encrypted) or Claude Code CLI directly, and both tools can share the exact same local Markdown folder."
           }
         },
         {
@@ -160,8 +168,8 @@
 
             <div class="faq-grid" style="display: grid; gap: 24px; max-width: 900px;">
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
-                    <h3 style="color: var(--teal); margin-bottom: 12px;">Is ProductOS free?</h3>
-                    <p>ProductOS is 100% free and open-source under the Apache-2.0 license. There are no paid tiers, subscriptions, or credit card requirements. You own your code and workspace completely.</p>
+                    <h3 style="color: var(--teal); margin-bottom: 12px;">Is ProductOS free? How does pricing work?</h3>
+                    <p>Yes — ProductOS is completely free and open-source under the Apache-2.0 license, with no paid tiers, subscriptions, or credit card requirements. It works with any existing subscription or API key you already have for your selected AI model (such as Claude / Claude Code, OpenAI, or Gemini), or completely free offline using local models via Ollama or LM Studio.</p>
                 </article>
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
@@ -181,7 +189,12 @@
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
                     <h3 style="color: var(--teal); margin-bottom: 12px;">How is ProductOS different from standard web AI tools (ChatGPT / Claude web)?</h3>
-                    <p>Standard web interfaces lack persistent local context and project file organization. ProductOS automatically organizes your workspace into projects, binds local document context to prompts, supports visual drag-and-drop workflow automations, and lets you switch between Claude, GPT-4, Gemini, and Ollama seamlessly in one UI.</p>
+                    <p>Standard web interfaces lack persistent local context and project file organization. ProductOS automatically organizes your workspace into projects, binds local document context to prompts, supports visual drag-and-drop workflow automations, and lets you switch between Claude, GPT-4, Gemini, and Ollama seamlessly in one UI. See our <a href="vs-chatgpt.html" class="link-more">ProductOS vs. ChatGPT guide</a> for details.</p>
+                </article>
+
+                <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
+                    <h3 style="color: var(--teal); margin-bottom: 12px;">Does ProductOS replace Claude / Claude Code or work with it?</h3>
+                    <p>ProductOS works <strong>with</strong> Claude and Claude Code—it complements them rather than replacing them. It gives Product Managers a visual harness around Claude with a persistent local Markdown workspace, the Silent Learner context engine, drag-and-drop workflows, reusable Skills, and MCP integrations (Jira, GitHub, Notion, Slack). Connect your Anthropic API key (encrypted with AES-256-GCM) or Claude Code CLI directly, and share the exact same local Markdown folder. <a href="vs-claude.html" class="link-more">See ProductOS + Claude &amp; Claude Code →</a></p>
                 </article>
 
                 <article class="faq-card" style="background: var(--bg-card); border: 1px solid var(--border); padding: 28px; border-radius: var(--radius-md);">
@@ -217,6 +230,8 @@
                         <a href="index.html#use-cases">Use Cases</a>
                         <a href="features.html">Features</a>
                         <a href="compare.html">Compare</a>
+                        <a href="vs-chatgpt.html">vs. ChatGPT</a>
+                        <a href="vs-claude.html">ProductOS + Claude</a>
                         <a href="features.html#integrations">Integrations</a>
                     </div>
                     <div class="footer-links-col">

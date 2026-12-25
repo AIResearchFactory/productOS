@@ -2382,10 +2382,14 @@ code {
 
 .hero-headline {
     max-width: 780px;
-    color: #050705;
+    color: var(--text-primary);
     font-size: clamp(3rem, 6.2vw, 6.8rem);
     line-height: 0.92;
     font-weight: 900;
+}
+
+#hero .hero-headline {
+    color: #050705;
 }
 
 .gradient-text {
