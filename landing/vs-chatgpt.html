@@ -86,7 +86,7 @@
           "name": "Does ProductOS work offline without sending PRDs to the cloud?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. ProductOS has no central ProductOS document storage server—all PRDs, notes, transcripts, and chats stay on your machine as plain Markdown. Pair it with Ollama or LM Studio for 100% offline inference. Cloud providers receive chat messages, @file references, and README.md/research_log.md excerpts only when selected. Default GA4 usage telemetry (with a persistent install ID) can be disabled under Anonymous Usage Analytics in settings."
+            "text": "Yes. ProductOS has no central ProductOS document storage server—all PRDs, notes, transcripts, and chats stay on your machine as plain Markdown. Pair it with Ollama or LM Studio for 100% offline inference. When a cloud provider is selected, prompts sent to that provider can include chat messages, @file references, README.md/research_log.md excerpts, and project content automatically added by Silent Learner retrieval (including compiled knowledge and retrieved file contents, even when no @file reference is used). Default GA4 usage telemetry (with a persistent install ID) can be disabled under Anonymous Usage Analytics in settings."
           }
         }
       ]
@@ -441,7 +441,7 @@
                 </div>
                 <div class="comparison-card-v2">
                     <h3 style="color: var(--teal); font-size: 1.25rem; margin-bottom: 10px;">2. Keep sensitive roadmap docs under your control</h3>
-                    <p class="comp-text">ProductOS has no central document storage server. Your files stay in plain Markdown on your disk, API keys are encrypted with AES-256-GCM in <code>secrets.encrypted.json</code> (using your OS keychain, or <code>~/.productos_key</code> on Linux without <code>secret-tool</code>), and when you pick a cloud model, only chat messages, <code>@file</code> references, and system-prompt excerpts from <code>README.md</code> and <code>research_log.md</code> go to that provider. Need air-gapped privacy? Switch to Ollama.</p>
+                    <p class="comp-text">ProductOS has no central document storage server. Your files stay in plain Markdown on your disk, API keys are encrypted with AES-256-GCM in <code>secrets.encrypted.json</code> (using your OS keychain, or <code>~/.productos_key</code> on Linux without <code>secret-tool</code>), and when you pick a cloud model, prompts sent to that provider can include chat messages, <code>@file</code> references, system-prompt excerpts from <code>README.md</code> and <code>research_log.md</code>, and project content automatically added by Silent Learner retrieval (including compiled knowledge and retrieved file contents, even when no <code>@file</code> reference is used). Need air-gapped privacy? Switch to Ollama.</p>
                 </div>
                 <div class="comparison-card-v2">
                     <h3 style="color: var(--teal); font-size: 1.25rem; margin-bottom: 10px;">3. Choose the best model for each PM task</h3>
@@ -470,7 +470,7 @@
                 </div>
                 <div class="faq-stack-item">
                     <h3>Does ProductOS work offline without sending PRDs to the cloud?</h3>
-                    <p>Yes. ProductOS has no central ProductOS document storage server—all PRDs, notes, transcripts, and chats stay on your machine as plain Markdown. Pair it with Ollama or LM Studio for 100% offline inference. Cloud providers receive chat messages, <code>@file</code> references, and <code>README.md</code>/<code>research_log.md</code> excerpts only when selected. Default GA4 usage telemetry (with a persistent install ID) can be disabled under <strong>Anonymous Usage Analytics</strong> in settings.</p>
+                    <p>Yes. ProductOS has no central ProductOS document storage server—all PRDs, notes, transcripts, and chats stay on your machine as plain Markdown. Pair it with Ollama or LM Studio for 100% offline inference. When a cloud provider is selected, prompts sent to that provider can include chat messages, <code>@file</code> references, <code>README.md</code>/<code>research_log.md</code> excerpts, and project content automatically added by Silent Learner retrieval (including compiled knowledge and retrieved file contents, even when no <code>@file</code> reference is used). Default GA4 usage telemetry (with a persistent install ID) can be disabled under <strong>Anonymous Usage Analytics</strong> in settings.</p>
                 </div>
             </div>
         </div>
