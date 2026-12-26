@@ -1,6 +1,6 @@
 # ProductOS — Full Reference
 
-> ProductOS (`https://productos-app.site/`) is a free, open-source (Apache-2.0), local-first AI workspace and command center for Product Managers. Built as a local Progressive Web App powered by a Node.js backend (`npx productos`), it stores PRDs, research, and product artifacts as plain Markdown and JSON files on the user's machine and connects to local or cloud LLMs.
+> ProductOS (`https://productos-app.site/`) is a free, open-source (Apache-2.0), local-first AI workspace and visual PM harness for Product Managers—built to work *with* Claude, Claude Code, GPT-4, Gemini, and local Ollama. Powered by a Node.js backend (`npx productos`), it stores PRDs, research, and product artifacts as plain Markdown and JSON files on the user's machine.
 
 ## Overview & Identity
 - **Product Name:** ProductOS (package name on npm: `productos`, repository: `AIResearchFactory/productOS`)
@@ -44,8 +44,9 @@
 | **Pricing** | Free & Open Source (Apache-2.0) | $20–$30/user/month | $25–$50/user/month |
 
 ## Frequently Asked Questions
-- **Is ProductOS free?** Yes, 100% free and open-source under the Apache-2.0 license with no paid tiers or credit card requirements.
+- **Is ProductOS free?** Yes, ProductOS is 100% free and open-source under the Apache-2.0 license with no paid tiers or credit card requirements. It works with any existing subscription or API key you already have for your selected AI model (such as Claude / Claude Code, OpenAI, or Gemini), or completely free offline with local models via Ollama or LM Studio.
 - **How does ProductOS handle data privacy?** All project files, notes, transcripts, and chats stay stored locally on your machine as plain Markdown with no central ProductOS document storage server. When you choose a cloud/hosted AI provider, your chat messages, any `@file` referenced file contents, and automatically included system-prompt excerpts from `README.md` and `research_log.md` (even without an `@file` reference) are sent to that selected provider's API (use a local model like Ollama for 100% offline/local inference). Basic usage analytics are sent to Google Analytics (GA4) by default with a persistent install ID (so analytics are pseudonymous rather than strictly anonymous) and can be disabled under **Anonymous Usage Analytics** in settings. API secrets are encrypted with AES-256-GCM (`secrets.encrypted.json`) using a master key stored in your OS keychain, or in `~/.productos_key` on Linux when `secret-tool` is unavailable (secrets remain encrypted, though OS-keychain protection is not guaranteed in that fallback).
+- **Does ProductOS replace Claude / Claude Code or work with it?** ProductOS works *with* Claude and Claude Code—it is designed to complement them, not replace them. It gives Product Managers a visual, local-first PM harness with plain Markdown project folders (which Claude Code can read and edit directly), the Silent Learner context engine, drag-and-drop workflows, reusable Skills, and MCP integrations for Jira, GitHub, Notion, and Slack.
 - **Can I run local LLMs with ProductOS?** Yes, connect Ollama or LM Studio for 100% offline, air-gapped AI intelligence.
 - **How does ProductOS maintain project context better than web chats?** ProductOS organizes workspaces by project and indexes a project document when you save, open, or import it. Run Optimize in Silent Learner settings to scan the project root and one folder level below it (or trigger full project enrichment for deeper nested folders).
 - **Does ProductOS support MCP integrations?** Yes, native MCP connects Jira, GitHub, Notion, Slack, and web search.
@@ -54,7 +55,9 @@
 ## Canonical Pages & Links
 - **Home:** https://productos-app.site/
 - **Features & Integrations:** https://productos-app.site/features.html
-- **Compare (vs. ChatGPT & Cloud Tools):** https://productos-app.site/compare.html
+- **Compare (vs. ChatGPT, Claude, Notion AI & Cloud Tools):** https://productos-app.site/compare.html
+- **ProductOS vs. ChatGPT (ChatGPT Alternative for PMs):** https://productos-app.site/vs-chatgpt.html
+- **ProductOS + Claude & Claude Code (Complementary PM Harness):** https://productos-app.site/vs-claude.html
 - **Data Ownership & Privacy:** https://productos-app.site/data-ownership.html
 - **Frequently Asked Questions:** https://productos-app.site/faq.html
 - **npm Package:** https://www.npmjs.com/package/productos
