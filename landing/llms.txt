@@ -1,6 +1,6 @@
 # ProductOS
 
-> ProductOS is a free, open-source (Apache-2.0), local-first AI workspace and command center for Product Managers. Built as a local Progressive Web App powered by a Node.js backend (`npx productos`), it stores PRDs, research, and product artifacts as plain Markdown and JSON files on the user's machine and connects to local or cloud LLMs (Ollama, Anthropic Claude, OpenAI, Google Gemini, OpenAI-compatible Hosted APIs, custom AI CLIs).
+> ProductOS is a free, open-source (Apache-2.0), local-first AI workspace and visual PM harness for Product Managers—designed to work *with* Claude, Claude Code, GPT-4, Gemini, and local Ollama rather than replacing the models you already love. Built as a local Progressive Web App powered by a Node.js backend (`npx productos`), it stores PRDs, research, and product artifacts as plain Markdown and JSON files on the user's machine.
 
 ## Core Facts
 - **Target Audience:** Product Managers, Technical Product Managers, Founders, Product Leaders
@@ -13,7 +13,9 @@
 ## Key Pages
 - [Home](https://productos-app.site/): Overview of the local-first AI PM command center and quickstart.
 - [Features & Integrations](https://productos-app.site/features.html): PRD generation, Silent Learner local knowledge base, multi-model AI support (Ollama, Claude, OpenAI, Gemini), and MCP workflow integrations.
-- [Compare](https://productos-app.site/compare.html): How ProductOS compares to cloud AI chats (ChatGPT Web, Claude web) and cloud SaaS PM tools.
+- [Compare](https://productos-app.site/compare.html): Broad comparison of ProductOS vs. ChatGPT, Claude, Notion AI, Zentrik, and cloud SaaS PM tools.
+- [ProductOS vs. ChatGPT](https://productos-app.site/vs-chatgpt.html): Why ProductOS is a local-first ChatGPT alternative for Product Managers with Markdown PRDs, Silent Learner memory, and multi-model switching.
+- [ProductOS + Claude & Claude Code](https://productos-app.site/vs-claude.html): How ProductOS works *with* Claude and Claude Code as a complementary visual PM harness sharing the same local Markdown folders.
 - [Data Ownership & Privacy](https://productos-app.site/data-ownership.html): Local-first architecture, plain Markdown portability, AES-256-GCM encryption, and offline capabilities.
 - [Frequently Asked Questions](https://productos-app.site/faq.html): Installation, supported models, Silent Learner, MCP integrations, and open-source licensing answers.
 

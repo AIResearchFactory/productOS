@@ -12,6 +12,8 @@
 
 You can leverage local AI models (Ollama), hosted AI services (Claude), local code agents (**Claude Code**), and specialized CLI tools (**Gemini CLI**) as first-class citizens. All of these can be enhanced with **MCP (Model Context Protocol)** tools to create autonomous agents that define your workflow.
 
+> **Guides & Comparisons:** [ProductOS vs. ChatGPT](https://productos-app.site/vs-chatgpt.html) · [ProductOS + Claude & Claude Code](https://productos-app.site/vs-claude.html) · [Full Tool Comparison](https://productos-app.site/compare.html)
+
 ---
 
 ## 📥 Installation
