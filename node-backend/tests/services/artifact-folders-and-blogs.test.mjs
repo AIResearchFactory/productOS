@@ -37,6 +37,8 @@ import {
 import { getProjectFiles } from '../../../node-backend/lib/projects.mjs';
 import { getProjectArtifactTemplates } from '../../../node-backend/lib/project-settings.mjs';
 import { clearEnrichmentQueue, drainEnrichmentQueue } from '../../../node-backend/lib/silent-learner/enrichment.mjs';
+import { withManifestLock } from '../../../node-backend/lib/project-lock.mjs';
+import { FileService } from '../../../node-backend/lib/files.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_PATH = path.resolve(__dirname, '../../../node-backend/server.mjs');
@@ -535,23 +537,30 @@ test('Major #3 & #4: folder rename/delete hold manifest lock and roll back on me
     await fs.access(path.join(projectPath, entry.path));
   }
 
-  // Read-only manifest: rename must fail and roll back folder on disk
-  await fs.chmod(manifestPath, 0o444);
+  // Read-only .metadata dir: atomic manifest rename must fail, preserve previous manifest, clean up temp files, and roll back folder on disk
+  const metadataDir = path.join(projectPath, '.metadata');
+  const beforeRenameManifest = await fs.readFile(manifestPath, 'utf8');
+  await fs.chmod(metadataDir, 0o555);
   try {
     await assert.rejects(() => renameProjectFolder(projectId, 'prds/q4', 'prds/q5'));
   } finally {
-    await fs.chmod(manifestPath, 0o644);
+    await fs.chmod(metadataDir, 0o755);
   }
+  assert.strictEqual(await fs.readFile(manifestPath, 'utf8'), beforeRenameManifest);
+  assert.ok(!(await fs.readdir(metadataDir)).some((name) => name.startsWith('.artifacts.json.tmp-')));
   await fs.access(path.join(projectPath, 'prds/q4/spec.md'));
   await assert.rejects(() => fs.access(path.join(projectPath, 'prds/q5')));
 
-  // Read-only manifest: delete must fail and roll back folder on disk
-  await fs.chmod(manifestPath, 0o444);
+  // Read-only .metadata dir: delete must fail, preserve previous manifest, clean up temp files, and roll back folder on disk
+  const beforeDeleteManifest = await fs.readFile(manifestPath, 'utf8');
+  await fs.chmod(metadataDir, 0o555);
   try {
     await assert.rejects(() => deleteProjectFolder(projectId, 'prds/q4'));
   } finally {
-    await fs.chmod(manifestPath, 0o644);
+    await fs.chmod(metadataDir, 0o755);
   }
+  assert.strictEqual(await fs.readFile(manifestPath, 'utf8'), beforeDeleteManifest);
+  assert.ok(!(await fs.readdir(metadataDir)).some((name) => name.startsWith('.artifacts.json.tmp-')));
   await fs.access(path.join(projectPath, 'prds/q4/spec.md'));
   assert.ok(art.id);
 });
@@ -638,12 +647,16 @@ test('Minor #8, #9, #10, #11: missing no-op move, hard-link 409, enrichment lock
   await fs.mkdir(path.dirname(oldComments), { recursive: true });
   await fs.writeFile(oldComments, JSON.stringify([{ id: 'c-rb', text: 'rollback me' }]), 'utf8');
   const manifestPath = path.join(projectPath, '.metadata', 'artifacts.json');
-  await fs.chmod(manifestPath, 0o444);
+  const metadataDir = path.join(projectPath, '.metadata');
+  const beforeMoveManifest = await fs.readFile(manifestPath, 'utf8');
+  await fs.chmod(metadataDir, 0o555);
   try {
     await assert.rejects(() => moveArtifact(projectId, movedOrig.id, 'final'));
   } finally {
-    await fs.chmod(manifestPath, 0o644);
+    await fs.chmod(metadataDir, 0o755);
   }
+  assert.strictEqual(await fs.readFile(manifestPath, 'utf8'), beforeMoveManifest);
+  assert.ok(!(await fs.readdir(metadataDir)).some((name) => name.startsWith('.artifacts.json.tmp-')));
   await fs.access(path.join(projectPath, movedOrig.path));
   await assert.rejects(() => fs.access(path.join(projectPath, 'blogs/final/hardlink-post.md')));
   assert.strictEqual((await readCommentsForPath(projectPath, movedOrig.id)).comments[0].id, 'c-rb');
@@ -751,12 +764,16 @@ test('Disjoint comment paths, shared legacy key guard, and rename/delete comment
 
   // 4. deleteProjectFolder preserves & restores canonical comments if manifest write fails
   const manifestPath = path.join(projectPath, '.metadata', 'artifacts.json');
-  await fs.chmod(manifestPath, 0o444);
+  const metadataDir = path.join(projectPath, '.metadata');
+  const beforeDeleteManifest = await fs.readFile(manifestPath, 'utf8');
+  await fs.chmod(metadataDir, 0o555);
   try {
     await assert.rejects(() => deleteProjectFolder(projectId, 'blogs/rb-old'));
   } finally {
-    await fs.chmod(manifestPath, 0o644);
+    await fs.chmod(metadataDir, 0o755);
   }
+  assert.strictEqual(await fs.readFile(manifestPath, 'utf8'), beforeDeleteManifest);
+  assert.ok(!(await fs.readdir(metadataDir)).some((name) => name.startsWith('.artifacts.json.tmp-')));
   assert.strictEqual((await readCommentsForPath(projectPath, rbArt.id)).comments[0].id, 'c-rb-canon');
 
   // 5. Post-commit fs.rm failure does NOT roll back committed manifest/folder
@@ -776,4 +793,130 @@ test('Disjoint comment paths, shared legacy key guard, and rename/delete comment
     }
   }
   await assert.rejects(() => getArtifact(projectId, rmArt.id), { statusCode: 404 });
+});
+
+test('Review fixes: sidecar collision checks preserve nested folders and existing sidecars', async () => {
+  // Occupied sidecar file without matching .md must force next candidate name in createArtifact
+  const blogsDir = path.join(projectPath, 'blogs');
+  await fs.mkdir(blogsDir, { recursive: true });
+  const existingSidecar = path.join(blogsDir, 'post.json');
+  await fs.writeFile(existingSidecar, JSON.stringify({ note: 'keep-me' }), 'utf8');
+
+  const post = await createArtifact(projectId, 'blog', 'Post');
+  assert.strictEqual(post.id, 'blogs/post-2.md');
+  assert.deepStrictEqual(JSON.parse(await fs.readFile(existingSidecar, 'utf8')), { note: 'keep-me' });
+
+  // Occupied sidecar directory path without matching .md must also force next candidate name
+  await fs.mkdir(path.join(blogsDir, 'dir-post.json'), { recursive: true });
+  const dirPost = await createArtifact(projectId, 'blog', 'Dir Post');
+  assert.strictEqual(dirPost.id, 'blogs/dir-post-2.md');
+
+  // Ordinary nested folder with the same stem must NOT be treated as a collision
+  await fs.mkdir(path.join(blogsDir, 'nested-name'), { recursive: true });
+  await fs.writeFile(path.join(blogsDir, 'nested-name', 'child.md'), '# Child\n', 'utf8');
+  const nestedStemArt = await createArtifact(projectId, 'blog', 'Nested Name');
+  assert.strictEqual(nestedStemArt.id, 'blogs/nested-name.md');
+
+  // Occupied sidecar in target subfolder must force next candidate name in convertFileToArtifact
+  const blogs2026 = path.join(blogsDir, '2026');
+  await fs.mkdir(blogs2026, { recursive: true });
+  const existingDraftSidecar = path.join(blogs2026, 'draft.json');
+  await fs.writeFile(existingDraftSidecar, JSON.stringify({ preserve: true }), 'utf8');
+  await fs.writeFile(path.join(projectPath, 'draft.md'), '# Draft Body\n', 'utf8');
+
+  const converted = await convertFileToArtifact(projectId, 'draft.md', 'blog', '2026');
+  assert.strictEqual(converted.id, 'blogs/2026/draft-2.md');
+  assert.deepStrictEqual(JSON.parse(await fs.readFile(existingDraftSidecar, 'utf8')), { preserve: true });
+});
+
+test('Review fixes: atomic writeManifest preserves previous manifest on create/save failure', async (t) => {
+  if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    t.skip('Permission-based read-only test skipped when running as root');
+    return;
+  }
+
+  const art = await createArtifact(projectId, 'blog', 'Stable Post');
+  const metadataDir = path.join(projectPath, '.metadata');
+  const manifestPath = path.join(metadataDir, 'artifacts.json');
+  const originalManifest = await fs.readFile(manifestPath, 'utf8');
+
+  await fs.chmod(metadataDir, 0o555);
+  try {
+    await assert.rejects(() => createArtifact(projectId, 'blog', 'Blocked Create'));
+    await assert.rejects(() => saveArtifact({ ...art, content: '# Stable Post\nBlocked update\n' }));
+  } finally {
+    await fs.chmod(metadataDir, 0o755);
+  }
+
+  assert.strictEqual(await fs.readFile(manifestPath, 'utf8'), originalManifest);
+  assert.ok(!(await fs.readdir(metadataDir)).some((name) => name.startsWith('.artifacts.json.tmp-')));
+});
+
+test('Review fixes: importArtifact holds one manifest lock so folder rename cannot split create and save', async () => {
+  await fs.mkdir(path.join(projectPath, 'blogs', 'q3'), { recursive: true });
+  const sourceVtt = path.join(tempRoot, 'meeting-atomic.vtt');
+  await fs.writeFile(
+    sourceVtt,
+    'WEBVTT\n\n00:00:00.000 --> 00:00:03.000\nAlice: Full imported meeting transcript\n',
+    'utf8'
+  );
+
+  let releaseBarrier;
+  const barrierPromise = new Promise((resolve) => {
+    releaseBarrier = resolve;
+  });
+  let markConverted;
+  const convertedPromise = new Promise((resolve) => {
+    markConverted = resolve;
+  });
+  let markLockHeld;
+  const lockHeldPromise = new Promise((resolve) => {
+    markLockHeld = resolve;
+  });
+
+  const holderPromise = withManifestLock(projectId, async () => {
+    markLockHeld();
+    await barrierPromise;
+  });
+  await lockHeldPromise;
+
+  const origImportDocument = FileService.importDocument;
+  FileService.importDocument = async (...args) => {
+    const res = await origImportDocument.apply(FileService, args);
+    markConverted();
+    return res;
+  };
+
+  let importPromise;
+  let renamePromise;
+  try {
+    importPromise = importArtifact(projectId, 'blog', sourceVtt, 'q3');
+    await convertedPromise;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    renamePromise = renameProjectFolder(projectId, 'blogs/q3', 'blogs/q4');
+    releaseBarrier();
+    await Promise.all([holderPromise, importPromise, renamePromise]);
+  } finally {
+    FileService.importDocument = origImportDocument;
+    releaseBarrier?.();
+  }
+
+  const imported = await importPromise;
+  const fileName = path.posix.basename(imported.id);
+  const renamedRel = `blogs/q4/${fileName}`;
+
+  await assert.rejects(() => fs.access(path.join(projectPath, 'blogs', 'q3')));
+  const renamedContent = await fs.readFile(path.join(projectPath, renamedRel), 'utf8');
+  assert.ok(renamedContent.includes('Full imported meeting transcript'));
+
+  const manifest = JSON.parse(await fs.readFile(path.join(projectPath, '.metadata', 'artifacts.json'), 'utf8'));
+  assert.strictEqual(manifest.filter((item) => item.path.startsWith('blogs/q3/')).length, 0);
+  const renamedEntry = manifest.find((item) => item.path === renamedRel);
+  assert.ok(renamedEntry, 'Manifest should contain renamed imported artifact');
+
+  const renamedSidecar = JSON.parse(
+    await fs.readFile(path.join(projectPath, renamedRel.replace(/\.md$/, '.json')), 'utf8')
+  );
+  assert.strictEqual(renamedSidecar.id, renamedRel);
+  assert.strictEqual(renamedSidecar.resource, renamedRel);
 });

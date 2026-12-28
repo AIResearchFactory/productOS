@@ -436,7 +436,7 @@ async function readManifest(projectId) {
 
 async function writeManifest(projectId, artifacts) {
   const manifestPath = await getManifestPath(projectId);
-  await fs.writeFile(manifestPath, JSON.stringify(artifacts, null, 2), 'utf8');
+  await writeFileAtomic(manifestPath, JSON.stringify(artifacts, null, 2));
 }
 
 export { getSidecarPath };
@@ -499,63 +499,83 @@ export async function listArtifacts(projectId) {
   return artifacts;
 }
 
-export async function createArtifact(projectId, artifactType, title, subfolder = '') {
-  return withManifestLock(projectId, async () => {
-    const project = await getProjectById(projectId);
-    const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
-    const { artifacts } = await readManifest(projectId);
-    const folder = getCanonicalDirForType(normType) || 'artifacts';
-    const cleanSubfolder = normalizeArtifactSubfolder(subfolder);
-    const dirRel = cleanSubfolder ? `${folder}/${cleanSubfolder}` : folder;
-    await safeJoin(project.path, dirRel);
-
-    const slug = slugify(title);
-    const isTaken = async (candidateRel) => {
-      if (artifacts.some((artifact) => artifact.id === candidateRel || artifact.path === candidateRel)) {
+async function isArtifactCandidateTaken(projectPath, artifacts, candidateRel) {
+  const sidecarRel = getSidecarPath(candidateRel);
+  if (
+    artifacts.some((artifact) => {
+      if (artifact.id === candidateRel || artifact.path === candidateRel) {
         return true;
       }
-      return await pathExists(await safeJoin(project.path, candidateRel));
-    };
-
-    let id = `${dirRel}/${slug}.md`;
-    let i = 2;
-    while (await isTaken(id)) {
-      id = `${dirRel}/${slug}-${i++}.md`;
-    }
-    const now = new Date().toISOString();
-    const artifact = {
-      id,
-      artifactType: normType,
-      title,
-      content: `# ${title}\n`,
-      projectId: projectId,
-      sourceRefs: [],
-      confidence: undefined,
-      created: now,
-      updated: now,
-      metadata: {},
-      path: id, // id is now the relPath
-    };
-    artifacts.push(artifact);
-    await writeManifest(projectId, artifacts);
-    await fs.writeFile(await getArtifactFilePath(projectId, normType, id), artifact.content, 'utf8');
-    
-    try {
-      const sidecarData = await enrichImmediate(projectId, id);
-      mergeSafeSidecarFields(artifact, sidecarData, true);
-      if (sidecarData?.artifactType !== artifact.artifactType) {
-        await writeArtifactSidecar(projectId, artifact);
+      const existingPath = artifact.path || artifact.id;
+      if (!existingPath) return false;
+      try {
+        return getSidecarPath(existingPath) === sidecarRel;
+      } catch {
+        return false;
       }
-      await writeManifest(projectId, artifacts);
-      queueEnrichment(projectId, id);
-    } catch (err) {
-      console.error('[Artifacts] Failed to run progressive enrichment on create:', err.message);
+    })
+  ) {
+    return true;
+  }
+  if (await pathExists(await safeJoin(projectPath, candidateRel))) {
+    return true;
+  }
+  return await pathExists(await safeJoin(projectPath, sidecarRel));
+}
+
+async function createArtifactUnlocked(projectId, artifactType, title, subfolder = '') {
+  const project = await getProjectById(projectId);
+  const normType = artifactType === 'p_r_d' ? 'prd' : artifactType;
+  const { artifacts } = await readManifest(projectId);
+  const folder = getCanonicalDirForType(normType) || 'artifacts';
+  const cleanSubfolder = normalizeArtifactSubfolder(subfolder);
+  const dirRel = cleanSubfolder ? `${folder}/${cleanSubfolder}` : folder;
+  await safeJoin(project.path, dirRel);
+
+  const slug = slugify(title);
+
+  let id = `${dirRel}/${slug}.md`;
+  let i = 2;
+  while (await isArtifactCandidateTaken(project.path, artifacts, id)) {
+    id = `${dirRel}/${slug}-${i++}.md`;
+  }
+  const now = new Date().toISOString();
+  const artifact = {
+    id,
+    artifactType: normType,
+    title,
+    content: `# ${title}\n`,
+    projectId: projectId,
+    sourceRefs: [],
+    confidence: undefined,
+    created: now,
+    updated: now,
+    metadata: {},
+    path: id, // id is now the relPath
+  };
+  artifacts.push(artifact);
+  await writeManifest(projectId, artifacts);
+  await fs.writeFile(await getArtifactFilePath(projectId, normType, id), artifact.content, 'utf8');
+  
+  try {
+    const sidecarData = await enrichImmediate(projectId, id);
+    mergeSafeSidecarFields(artifact, sidecarData, true);
+    if (sidecarData?.artifactType !== artifact.artifactType) {
       await writeArtifactSidecar(projectId, artifact);
     }
-    await recordArtifactKnowledgeEvent(projectId, 'create', artifact);
-    
-    return artifact;
-  });
+    await writeManifest(projectId, artifacts);
+    queueEnrichment(projectId, id);
+  } catch (err) {
+    console.error('[Artifacts] Failed to run progressive enrichment on create:', err.message);
+    await writeArtifactSidecar(projectId, artifact);
+  }
+  await recordArtifactKnowledgeEvent(projectId, 'create', artifact);
+  
+  return artifact;
+}
+
+export async function createArtifact(projectId, artifactType, title, subfolder = '') {
+  return withManifestLock(projectId, () => createArtifactUnlocked(projectId, artifactType, title, subfolder));
 }
 
 export async function listArtifactFolders(projectId, artifactType = null) {
@@ -759,45 +779,50 @@ export async function getArtifact(projectId, artifactId) {
   return artifact;
 }
 
-export async function saveArtifact(artifact) {
-  return withManifestLock(artifact.projectId, async () => {
-    const normType = artifact.artifactType === 'p_r_d' ? 'prd' : artifact.artifactType;
-    const { artifacts } = await readManifest(artifact.projectId);
-    const index = artifacts.findIndex((item) => item.id === artifact.id);
-    
-    // Extract title from H1 if present to keep manifest in sync
-    let title = artifact.title;
-    if (artifact.content) {
-      const match = artifact.content.match(/^#\s+(.+)$/m);
-      if (match) {
-        const extracted = match[1].trim();
-        // Only update if it's not empty and different
-        if (extracted && extracted !== title) {
-          title = extracted;
-        }
+async function saveArtifactUnlocked(artifact) {
+  const normType = artifact.artifactType === 'p_r_d' ? 'prd' : artifact.artifactType;
+  const { artifacts } = await readManifest(artifact.projectId);
+  const index = artifacts.findIndex((item) => item.id === artifact.id);
+  
+  // Extract title from H1 if present to keep manifest in sync
+  let title = artifact.title;
+  if (artifact.content) {
+    const match = artifact.content.match(/^#\s+(.+)$/m);
+    if (match) {
+      const extracted = match[1].trim();
+      // Only update if it's not empty and different
+      if (extracted && extracted !== title) {
+        title = extracted;
       }
     }
+  }
 
-    const next = { ...artifact, artifactType: normType, title, updated: new Date().toISOString() };
-    const targetFilePath = await getArtifactFilePath(artifact.projectId, normType, artifact.id);
-    if (index >= 0) artifacts[index] = next;
-    else artifacts.push(next);
-    await writeManifest(artifact.projectId, artifacts);
-    await fs.writeFile(targetFilePath, next.content || '', 'utf8');
-    
-    try {
-      const sidecarData = await enrichImmediate(artifact.projectId, artifact.id);
-      mergeSafeSidecarFields(next, sidecarData, true);
-      if (sidecarData?.artifactType !== next.artifactType) {
-        await writeArtifactSidecar(artifact.projectId, next);
-      }
-      await writeManifest(artifact.projectId, artifacts);
-      queueEnrichment(artifact.projectId, artifact.id);
-    } catch (err) {
-      console.error('[Artifacts] Failed to run progressive enrichment on save:', err.message);
+  const next = { ...artifact, artifactType: normType, title, updated: new Date().toISOString() };
+  const targetFilePath = await getArtifactFilePath(artifact.projectId, normType, artifact.id);
+  if (index >= 0) artifacts[index] = next;
+  else artifacts.push(next);
+  await writeManifest(artifact.projectId, artifacts);
+  await fs.writeFile(targetFilePath, next.content || '', 'utf8');
+  
+  try {
+    const sidecarData = await enrichImmediate(artifact.projectId, artifact.id);
+    mergeSafeSidecarFields(next, sidecarData, true);
+    if (sidecarData?.artifactType !== next.artifactType) {
       await writeArtifactSidecar(artifact.projectId, next);
     }
-    await recordArtifactKnowledgeEvent(artifact.projectId, 'update', next);
+    await writeManifest(artifact.projectId, artifacts);
+    queueEnrichment(artifact.projectId, artifact.id);
+  } catch (err) {
+    console.error('[Artifacts] Failed to run progressive enrichment on save:', err.message);
+    await writeArtifactSidecar(artifact.projectId, next);
+  }
+  await recordArtifactKnowledgeEvent(artifact.projectId, 'update', next);
+  return next;
+}
+
+export async function saveArtifact(artifact) {
+  return withManifestLock(artifact.projectId, async () => {
+    await saveArtifactUnlocked(artifact);
   });
 }
 
@@ -875,13 +900,14 @@ export async function importArtifact(projectId, artifactType, sourcePath, subfol
         const titleLine = content.split('\n').find(l => l.startsWith('# '));
         const title = titleLine ? titleLine.replace('# ', '').trim() : path.parse(sourcePath).name;
 
-        // 3. Create and populate artifact
-        const artifact = await createArtifact(projectId, normType, title, cleanSubfolder);
-        artifact.content = content;
-        await saveArtifact(artifact);
-        await recordArtifactKnowledgeEvent(projectId, 'import', artifact, { source: sourcePath });
-
-        return artifact;
+        // 3. Create and populate artifact within a single manifest lock acquisition
+        return await withManifestLock(projectId, async () => {
+            const artifact = await createArtifactUnlocked(projectId, normType, title, cleanSubfolder);
+            artifact.content = content;
+            const savedArtifact = await saveArtifactUnlocked(artifact);
+            await recordArtifactKnowledgeEvent(projectId, 'import', savedArtifact, { source: sourcePath });
+            return savedArtifact;
+        });
     } finally {
         await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
     }
@@ -910,22 +936,9 @@ export async function convertFileToArtifact(projectId, fileId, artifactType, sub
         await safeJoin(project.path, dirRel);
         const fileName = path.basename(fileId);
         
-        const checkExists = async (relPath) => {
-            if (artifacts.some((artifact) => artifact.id === relPath || artifact.path === relPath)) {
-                return true;
-            }
-            const fullPath = await safeJoin(project.path, relPath);
-            try {
-                await fs.access(fullPath);
-                return true;
-            } catch {
-                return false;
-            }
-        };
-
         let newId = `${dirRel}/${fileName}`;
         let i = 2;
-        while (await checkExists(newId)) {
+        while (await isArtifactCandidateTaken(project.path, artifacts, newId)) {
             const stem = path.parse(fileName).name;
             const ext = path.parse(fileName).ext;
             newId = `${dirRel}/${stem}-${i++}${ext}`;
