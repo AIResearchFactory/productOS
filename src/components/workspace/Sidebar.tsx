@@ -1912,15 +1912,19 @@ export default function Sidebar(props: SidebarProps) {
                 : 'Update the name and save when you are ready.'
           }
           onConfirm={async (newName) => {
+            if (renameDialog.artifact && !renameDialog.isFolder) {
+              const nextTitle = newName.trim();
+              if (!nextTitle || nextTitle === renameDialog.currentName) return;
+              if (activeProject) {
+                await appApi.updateArtifactMetadata(activeProject.id, renameDialog.artifact.artifactType, renameDialog.artifact.id, nextTitle);
+                onProjectSelect(activeProject);
+              }
+              return;
+            }
             const trimmed = normalizeFolderPath(newName);
             if (!trimmed || trimmed === renameDialog.currentName) return;
             if (renameDialog.isFolder && renameDialog.isArtifactFolder && renameDialog.artifactTypeDir) {
-              const typePrefix = `${renameDialog.artifactTypeDir}/`;
-              const relTarget = trimmed.startsWith(typePrefix)
-                ? normalizeFolderPath(trimmed.slice(typePrefix.length))
-                : trimmed;
-              if (!relTarget || relTarget === renameDialog.currentName) return;
-              const newFullPath = `${renameDialog.artifactTypeDir}/${relTarget}`;
+              const newFullPath = `${renameDialog.artifactTypeDir}/${trimmed}`;
               let canonicalNewPath = newFullPath;
               if (onRenameArtifactFolder) {
                 await onRenameArtifactFolder(renameDialog.fileId, newFullPath);
@@ -1964,9 +1968,6 @@ export default function Sidebar(props: SidebarProps) {
               });
               window.dispatchEvent(new CustomEvent('productos:refresh-files'));
               window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: renameDialog.projectId } }));
-            } else if (renameDialog.artifact && activeProject) {
-              await appApi.updateArtifactMetadata(activeProject.id, renameDialog.artifact.artifactType, renameDialog.artifact.id, trimmed);
-              onProjectSelect(activeProject);
             } else if (onRenameFile) {
               onRenameFile(renameDialog.projectId, renameDialog.fileId, trimmed);
             }

@@ -350,9 +350,7 @@ export async function enrichRelational(projectId, filePath, sidecar) {
         // Bidirectional update if missing (applied under manifest lock below)
         const otherRefs = new Set(otherSidecar.sourceRefs || []);
         if (!otherRefs.has(filePath)) {
-          otherRefs.add(filePath);
-          otherSidecar.sourceRefs = Array.from(otherRefs);
-          pendingOtherWrites.push({ otherPath, otherResource: otherSidecar.resource, otherSidecar });
+          pendingOtherWrites.push({ otherPath, otherResource: otherSidecar.resource });
         }
       }
     } catch {}
@@ -382,8 +380,17 @@ export async function enrichRelational(projectId, filePath, sidecar) {
       try {
         const otherMdPath = await safeJoin(project.path, item.otherResource);
         await fs.access(otherMdPath);
-        await fs.access(item.otherPath);
-        await fs.writeFile(item.otherPath, JSON.stringify(item.otherSidecar, null, 2), 'utf8');
+        const latestOtherRaw = await fs.readFile(item.otherPath, 'utf8');
+        const latestOtherSidecar = safeJsonParse(latestOtherRaw);
+        if (!latestOtherSidecar || typeof latestOtherSidecar !== 'object' || Array.isArray(latestOtherSidecar)) {
+          continue;
+        }
+        const latestRefs = new Set(Array.isArray(latestOtherSidecar.sourceRefs) ? latestOtherSidecar.sourceRefs : []);
+        if (!latestRefs.has(filePath)) {
+          latestRefs.add(filePath);
+          latestOtherSidecar.sourceRefs = Array.from(latestRefs);
+          await fs.writeFile(item.otherPath, JSON.stringify(latestOtherSidecar, null, 2), 'utf8');
+        }
       } catch {
         // Other artifact was moved or removed while enrichment was running
       }

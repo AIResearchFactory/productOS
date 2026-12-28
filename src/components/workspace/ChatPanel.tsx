@@ -734,8 +734,10 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
 
   const activeProjectIdRef = useRef<string | undefined>(activeProject?.id);
   activeProjectIdRef.current = activeProject?.id;
+  const refreshFilesSeqRef = useRef(0);
 
   const refreshProjectFiles = useCallback(async (projectId?: string) => {
+    const seq = ++refreshFilesSeqRef.current;
     const targetId = projectId || activeProjectIdRef.current;
     if (!targetId || targetId === 'new-project' || targetId.startsWith('draft-')) return;
     try {
@@ -743,7 +745,7 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
         appApi.getProjectFiles(targetId),
         appApi.listArtifacts(targetId),
       ]);
-      if (activeProjectIdRef.current !== targetId) return;
+      if (refreshFilesSeqRef.current !== seq || activeProjectIdRef.current !== targetId) return;
       const artifactPaths = artifacts.map(a => getArtifactFilePath(a));
       const fileOnlyPaths = files.filter((f: string) => !f.endsWith('/'));
       setProjectFiles(Array.from(new Set([...fileOnlyPaths, ...artifactPaths])));
@@ -754,6 +756,9 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
 
   useEffect(() => {
     void refreshProjectFiles(activeProject?.id);
+    return () => {
+      refreshFilesSeqRef.current += 1;
+    };
   }, [activeProject?.id, refreshProjectFiles]);
 
   useEffect(() => {

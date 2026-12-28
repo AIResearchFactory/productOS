@@ -1011,3 +1011,70 @@ test('Review fixes: legacy-only comment store migrates and deletes before commen
   await removeCommentsForFolder(projectPath, 'blogs/del', ['blogs/del/doc.md']);
   await assert.rejects(() => fs.access(legacyFlatDel));
 });
+
+test('Review fixes: enrichRelational rereads latest sidecar under lock before merging sourceRefs', async () => {
+  // Use a dedicated projectId so sidecarScanCache (5s TTL keyed by projectId) from earlier tests doesn't mask these files
+  const relProjectId = 'test-proj-enrich-reread';
+  const relProjectPath = path.join(tempProjectsDir, relProjectId);
+  await fs.mkdir(path.join(relProjectPath, '.metadata'), { recursive: true });
+  await fs.writeFile(
+    path.join(relProjectPath, '.metadata', 'project.json'),
+    JSON.stringify({ id: relProjectId, name: 'Enrich Reread Test' })
+  );
+
+  const artA = await createArtifact(relProjectId, 'blog', 'Launch Plan');
+  const artB = await createArtifact(relProjectId, 'blog', 'Launch Retrospective');
+  clearEnrichmentQueue();
+  await drainEnrichmentQueue();
+
+  const sidecarAPath = path.join(relProjectPath, artA.id.replace(/\.md$/, '.json'));
+  const sidecarBPath = path.join(relProjectPath, artB.id.replace(/\.md$/, '.json'));
+
+  const sidecarA = JSON.parse(await fs.readFile(sidecarAPath, 'utf8'));
+  sidecarA.silentLearner = { ...(sidecarA.silentLearner || {}), relatedConcepts: ['launch'] };
+  await fs.writeFile(sidecarAPath, JSON.stringify(sidecarA, null, 2), 'utf8');
+
+  const initialSidecarB = JSON.parse(await fs.readFile(sidecarBPath, 'utf8'));
+  initialSidecarB.resource = artB.id;
+  initialSidecarB.sourceRefs = ['existing-ref.md'];
+  initialSidecarB.silentLearner = { ...(initialSidecarB.silentLearner || {}), relatedConcepts: ['launch'] };
+  await fs.writeFile(sidecarBPath, JSON.stringify(initialSidecarB, null, 2), 'utf8');
+
+  let releaseBarrier;
+  const barrierPromise = new Promise((resolve) => {
+    releaseBarrier = resolve;
+  });
+  let markLockHeld;
+  const lockHeldPromise = new Promise((resolve) => {
+    markLockHeld = resolve;
+  });
+
+  const holderPromise = withManifestLock(relProjectId, async () => {
+    markLockHeld();
+    await barrierPromise;
+  });
+  await lockHeldPromise;
+
+  const relPromise = enrichRelational(relProjectId, artA.id, sidecarA);
+  // Wait until enrichRelational has scanned artB and is queued on withManifestLock
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  // Simulate concurrent metadata update to artB's sidecar while lock is held
+  const updatedSidecarB = {
+    ...initialSidecarB,
+    title: 'Updated Launch Retrospective',
+    confidence: 0.95,
+    sourceRefs: ['existing-ref.md', 'manual-ref.md'],
+  };
+  await fs.writeFile(sidecarBPath, JSON.stringify(updatedSidecarB, null, 2), 'utf8');
+
+  releaseBarrier();
+  await Promise.all([holderPromise, relPromise]);
+
+  const finalSidecarB = JSON.parse(await fs.readFile(sidecarBPath, 'utf8'));
+  assert.strictEqual(finalSidecarB.title, 'Updated Launch Retrospective');
+  assert.strictEqual(finalSidecarB.confidence, 0.95);
+  assert.ok(finalSidecarB.sourceRefs.includes('existing-ref.md'));
+  assert.ok(finalSidecarB.sourceRefs.includes('manual-ref.md'));
+  assert.ok(finalSidecarB.sourceRefs.includes(artA.id));
+});
