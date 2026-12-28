@@ -224,6 +224,33 @@ How can customers get started or learn more today?
 
 ### 2. [Stakeholder Question]?
 [Answer]`
+,
+
+  blog: `# {{title}}
+
+## Introduction
+Hook the reader with a clear problem, observation, or announcement and why it matters now.
+
+## The Problem
+Describe the pain point or shift in the market that motivated this post.
+
+## Key Insights
+### 1. [Insight or Theme One]
+Explain the core idea with concrete examples or data.
+
+### 2. [Insight or Theme Two]
+Add supporting perspective, workflows, or customer stories.
+
+## Practical Takeaways
+- **Takeaway 1**: Actionable recommendation for the reader.
+- **Takeaway 2**: Actionable recommendation for the reader.
+
+## Conclusion & Call to Action
+Summarize the core message and invite readers to try the feature, share feedback, or learn more.
+
+## Metadata & SEO
+- **Target Audience**: ...
+- **Primary Keyword**: ...`
 };
 
 export const getDefaultTemplate = (type: string): string => {

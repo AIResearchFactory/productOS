@@ -53,7 +53,7 @@ Welcome to the ProductOS user documentation! This guide will help you get starte
 - **Projects**: Organized workspaces for your research topics
 - **Skills**: Reusable AI agent templates for specific tasks
 - **Workflows**: Automated multi-step processes that run in parallel
-- **Artifacts**: Persistent, AI-generated documents (code, tables, reports)
+- **Artifacts**: Persistent, structured product & marketing deliverables (PRDs, Roadmaps, Competitive Research, Blogs, PR-FAQs, Presentations) with subfolder organization
 - **Project Log**: A chronological timeline of all research steps and AI interactions
 - **Silent Learner**: Local-first background memory, OKF context layer, privacy redaction, and health diagnostics
 - **MCP**: Connect to external tools like GitHub, Jira, and more
@@ -95,7 +95,7 @@ Your data is yours. ProductOS stores research content locally as Markdown files,
 
 This documentation is designed for end users who want to leverage ProductOS for their research and automation needs. It focuses on practical usage rather than technical implementation details.
 
-**Last Updated**: November 2026
+**Last Updated**: December 2026
 
 ---
 

@@ -7,7 +7,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Textarea } from '@/components/ui/textarea';
 import { 
     FolderOpen, Sparkles, Trash2, PenTool, Settings, ChevronDown, RotateCcw, FileText,
-    ClipboardList, Compass, Eye, Users, Lightbulb, LayoutTemplate, MonitorPlay, Rocket, Swords,
+    ClipboardList, Compass, Eye, Users, Lightbulb, LayoutTemplate, MonitorPlay, Rocket, Swords, Newspaper,
     Brain, UploadCloud, FileCheck, CheckCircle2, Loader2, AlertTriangle
 } from 'lucide-react';
 import { appApi } from '../api/app';
@@ -39,6 +39,7 @@ const ARTIFACT_TYPES_CONFIG = [
     { id: 'initiative', label: 'Initiative', icon: Rocket, color: 'text-orange-600 bg-orange-50/50' },
     { id: 'competitive_research', label: 'Competitive Research', icon: Swords, color: 'text-teal-600 bg-teal-50/50' },
     { id: 'pr_faq', label: 'PR-FAQ (Amazon Style)', icon: ClipboardList, color: 'text-orange-600 bg-orange-50/50' },
+    { id: 'blog', label: 'Blog', icon: Newspaper, color: 'text-pink-600 bg-pink-50/50' },
 ];
 
 export function parseKeywords(text: string): string[] {

@@ -335,7 +335,7 @@ When you import a `.docx` or `.prd` file, it is converted into Markdown. This en
 Any research document in your project can be exported back to `.docx` or `.pdf`. This is ideal for formal reporting or sharing with stakeholders who do not use productOS.
 
 ### Portability of Artifacts
-Artifacts are stored as structured JSON/Markdown files within the project's `.metadata/artifacts` directory. They are fully portable and can be opened with any text editor, though they are best viewed within productOS to leverage its visual previews.
+Artifacts are stored as plain Markdown (`.md`) files paired with `.json` metadata sidecars inside canonical type directories in your project root (`roadmaps/`, `product-visions/`, `one-pagers/`, `prds/`, `initiatives/`, `competitive-research/`, `user-stories/`, `insights/`, `presentations/`, `pr-faqs/`, and `blogs/`), including any nested subfolders you create. The manifest at `.metadata/artifacts.json` indexes these artifacts and can be automatically reconstructed from disk at any time. They are fully portable and can be opened or reorganized in any text editor or file manager.
 
 ---
 

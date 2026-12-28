@@ -83,7 +83,8 @@ export default function ProductHome({
     user_story: 'Stories',
     insight: 'Insights',
     presentation: 'Decks',
-    pr_faq: 'PR FAQs'
+    pr_faq: 'PR FAQs',
+    blog: 'Blogs'
   };
 
   const artifactBreakdown = Object.entries(artifactStats)

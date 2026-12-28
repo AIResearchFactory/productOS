@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createProject } from '../lib/projects.mjs';
 import { watcherService } from '../lib/watcher.mjs';
+import { readCommentsForPath } from '../lib/comments.mjs';
 
 // Setup temporary environment
 const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'comments-test-'));
@@ -88,9 +89,9 @@ test('Comments Storage Registry', async (t) => {
     // Trigger handleFileEvent manually
     await watcherService.handleFileEvent('change', project.id, filePath);
 
-    // Read the comments back
-    const fileContentComments = await fs.readFile(commentsFilePath, 'utf8');
-    const updatedComments = JSON.parse(fileContentComments);
+    // Read the comments back via canonical reader (legacy root file migrated cleanly)
+    const { comments: updatedComments, exists } = await readCommentsForPath(project.path, 'prd.md');
+    assert.strictEqual(exists, true);
 
     // Assert c1 was resolved, and c2 remains open
     const c1 = updatedComments.find(c => c.id === 'c1');

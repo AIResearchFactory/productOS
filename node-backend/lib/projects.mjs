@@ -343,6 +343,7 @@ export async function getProjectFiles(projectId, options = {}) {
     'insights',
     'presentations',
     'pr-faqs',
+    'blogs',
     'artifacts',
     'chats'
   ]);

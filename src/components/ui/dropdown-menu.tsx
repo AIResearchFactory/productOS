@@ -1,5 +1,6 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { cn } from "@/lib/utils";
 
 // Global context to ensure only one menu is open at a time
 const DropdownMenuContext = React.createContext<{
@@ -98,18 +99,31 @@ const DropdownMenuContent = React.forwardRef<
 
   if (!open || !triggerRect) return null;
 
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const spaceBelow = viewportHeight - triggerRect.bottom - 16;
+  const spaceAbove = triggerRect.top - 16;
+  const openAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
+
   const style: React.CSSProperties = {
     position: 'fixed',
-    top: `${triggerRect.bottom + 8}px`,
     zIndex: 9999,
+    maxHeight: `${Math.max(160, Math.min(360, openAbove ? spaceAbove : spaceBelow))}px`,
   };
 
-  if (align === 'start') {
-    style.left = `${triggerRect.left}px`;
-  } else if (align === 'end') {
-    style.right = `${window.innerWidth - triggerRect.right}px`;
+  if (openAbove) {
+    style.bottom = `${viewportHeight - triggerRect.top + 8}px`;
   } else {
-    style.left = `${triggerRect.left + triggerRect.width / 2}px`;
+    style.top = `${triggerRect.bottom + 8}px`;
+  }
+
+  if (align === 'start') {
+    style.left = `${Math.max(8, Math.min(triggerRect.left, viewportWidth - 220))}px`;
+  } else if (align === 'end') {
+    const rightOffset = Math.max(8, viewportWidth - triggerRect.right);
+    style.right = `${Math.min(rightOffset, Math.max(8, viewportWidth - 216))}px`;
+  } else {
+    style.left = `${Math.max(108, Math.min(triggerRect.left + triggerRect.width / 2, viewportWidth - 108))}px`;
     style.transform = 'translateX(-50%)';
   }
 
@@ -117,7 +131,10 @@ const DropdownMenuContent = React.forwardRef<
     <div
       ref={ref}
       style={style}
-      className={`min-w-[8rem] overflow-hidden rounded-md border bg-white dark:bg-gray-800 p-1 text-gray-950 dark:text-gray-50 shadow-lg animate-in fade-in zoom-in-95 duration-100 ${className}`}
+      className={cn(
+        "min-w-[8rem] overflow-x-hidden overflow-y-auto rounded-md border bg-white dark:bg-gray-800 p-1 text-gray-950 dark:text-gray-50 shadow-lg animate-in fade-in zoom-in-95 duration-100",
+        className
+      )}
       onClick={(e) => e.stopPropagation()}
       {...props}
     >

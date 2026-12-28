@@ -48,6 +48,7 @@ const TYPE_MULTIPLIERS = {
   competitive_research: 0.9,
   presentation: 0.8,
   insight: 1.0,
+  blog: 0.9,
 
   // External Reference Content — scored on usage, not ownership
   external: 0.7,

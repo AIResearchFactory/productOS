@@ -6,6 +6,7 @@
 
 - **`server.mjs`**: HTTP & SSE API server (default port `51423`, configurable via `PRODUCTOS_NODE_SERVER_PORT`, bound to `127.0.0.1` by default).
 - **`lib/paths.mjs`**: Canonical app data, projects, skills, and path-containment (`safeJoin`, `assertSafeId`) utilities.
+- **`lib/artifacts.mjs`**: Manages structured artifacts (`TYPE_DIRS` including `blog` -> `blogs/`), nested artifact subfolders (`listArtifactFolders`, `moveArtifact`, recursive reconciliation/discovery/migration), sidecar `.json` files, `.metadata/artifacts.json` manifest, and `.metadata/comments/` synchronization on moves/folder renames/deletes.
 - **`lib/encryption.mjs`**: AES-256-GCM secret storage backed by OS keychain/credential stores.
 - **`lib/providers/`**: AI provider adapters (`claude`, `google`, `openai`, `ollama`, `hosted`, `custom`).
 - **`lib/orchestrator.mjs` & `lib/workflows.mjs`**: Agent loop execution and multi-step workflow engine.

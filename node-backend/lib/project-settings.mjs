@@ -16,6 +16,7 @@ const ALLOWED_TEMPLATE_TYPES = new Set([
   'insight',
   'presentation',
   'pr_faq',
+  'blog',
 ]);
 
 async function fileExists(target) {

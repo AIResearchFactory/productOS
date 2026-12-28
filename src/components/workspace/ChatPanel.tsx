@@ -6,6 +6,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { appApi } from '@/api/app';
 import { telemetryApi, filesApi } from '@/api/server';
+import { getArtifactFilePath } from '@/lib/artifacts';
 import type { ProviderType, ChatMessage, WorkflowStep, ChatImageAttachmentPayload, ChatAttachmentMeta, GlobalSettings } from '@/api/contracts';
 import type { Comment } from '@/api/contracts';
 import { useChatAttachments } from '@/hooks/useChatAttachments';
@@ -34,6 +35,12 @@ import ApprovalCard, { ConfigAction } from './ApprovalCard';
 import { isTokenSaverEnabled, setTokenSaverEnabled } from '@/lib/tokenSaver';
 import { extractAndParseJson } from '@/lib/jsonUtils';
 import { resolveProjectLink, scrollToAnchor } from '@/lib/projectLinks';
+import {
+  extractReferencedFiles,
+  formatFileMention,
+  decodePeekPath,
+  replaceFileMentionsWithPeekLinks,
+} from '@/lib/fileMentions';
 
 const SAFE_MARKDOWN_PROTOCOL_RE = /^(?:https?:|mailto:|tel:|peek:|project:|#|\/|\.)/i;
 function safeMarkdownUrlTransform(url: string): string {
@@ -731,32 +738,45 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
 
   // ... (existing state)
 
-  useEffect(() => {
-    if (activeProject?.id && activeProject.id !== 'new-project' && !activeProject.id.startsWith('draft-')) {
-      Promise.all([
-        appApi.getProjectFiles(activeProject.id),
-        appApi.listArtifacts(activeProject.id)
-      ]).then(([files, artifacts]) => {
-        // Flatten artifacts to get their relative file paths
-        const artifactPaths = artifacts.map(a => a.path || `${ARTIFACT_DIR_MAPPING[a.artifactType]}/${a.title}.md`);
-        const fileOnlyPaths = files.filter((f: string) => !f.endsWith('/'));
-        setProjectFiles([...fileOnlyPaths, ...artifactPaths]);
-      }).catch(console.error);
-    }
-  }, [activeProject?.id]);
+  const activeProjectIdRef = useRef<string | undefined>(activeProject?.id);
+  activeProjectIdRef.current = activeProject?.id;
+  const refreshFilesSeqRef = useRef(0);
 
-  // Helper mapping for artifact directories (consistent with Workspace.tsx)
-  const ARTIFACT_DIR_MAPPING: Record<string, string> = {
-    roadmap: 'roadmaps',
-    product_vision: 'product-visions',
-    one_pager: 'one-pagers',
-    prd: 'prds',
-    initiative: 'initiatives',
-    competitive_research: 'competitive-research',
-    user_story: 'user-stories',
-    insight: 'insights',
-    presentation: 'presentations'
-  };
+  const refreshProjectFiles = useCallback(async (projectId?: string) => {
+    const seq = ++refreshFilesSeqRef.current;
+    const targetId = projectId || activeProjectIdRef.current;
+    if (!targetId || targetId === 'new-project' || targetId.startsWith('draft-')) return;
+    try {
+      const [files, artifacts] = await Promise.all([
+        appApi.getProjectFiles(targetId),
+        appApi.listArtifacts(targetId),
+      ]);
+      if (refreshFilesSeqRef.current !== seq || activeProjectIdRef.current !== targetId) return;
+      const artifactPaths = artifacts.map(a => getArtifactFilePath(a));
+      const fileOnlyPaths = files.filter((f: string) => !f.endsWith('/'));
+      setProjectFiles(Array.from(new Set([...fileOnlyPaths, ...artifactPaths])));
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshProjectFiles(activeProject?.id);
+    return () => {
+      refreshFilesSeqRef.current += 1;
+    };
+  }, [activeProject?.id, refreshProjectFiles]);
+
+  useEffect(() => {
+    const handleProjectFilesChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectId?: string }>).detail;
+      if (!detail?.projectId || detail.projectId === activeProjectIdRef.current) {
+        void refreshProjectFiles(activeProjectIdRef.current);
+      }
+    };
+    window.addEventListener('productos:project-files-changed', handleProjectFilesChanged);
+    return () => window.removeEventListener('productos:project-files-changed', handleProjectFilesChanged);
+  }, [refreshProjectFiles]);
 
   // Deterministic test hook for E2E: inject a failed user message to validate retry UX.
   useEffect(() => {
@@ -933,7 +953,7 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
         if (!href) return <span {...props}>{children}</span>;
 
         if (href.startsWith('peek://')) {
-          const filePath = href.replace('peek://', '');
+          const filePath = decodePeekPath(href.replace('peek://', ''));
           return (
             <button
               onClick={() => {
@@ -1435,13 +1455,6 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
       if (!part.trim()) return null;
 
       // Preprocess part to replace @file with markdown links
-      const preprocessPart = (text: string) => {
-        return text.replace(/(?:^|\s)@([a-zA-Z0-9_\-\.\/]+)/g, (match, filePath) => {
-          const leading = match.startsWith(' ') ? ' ' : '';
-          return `${leading}[@${filePath}](peek://${filePath})`;
-        });
-      };
-
       return (
         <div key={index} className={`prose prose-sm max-w-none w-full min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word] leading-relaxed font-medium mb-2 last:mb-0 ${isUser ? 'prose-invert' : 'dark:prose-invert'}`}>
           <ReactMarkdown
@@ -1449,12 +1462,12 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
             urlTransform={safeMarkdownUrlTransform}
             components={markdownComponents}
           >
-            {preprocessPart(part)}
+            {replaceFileMentionsWithPeekLinks(part, projectFiles)}
           </ReactMarkdown>
         </div>
       );
     });
-  }, [toast, handleApproveConfig, isLoading, workflows, onRunWorkflow]);
+  }, [toast, handleApproveConfig, isLoading, workflows, onRunWorkflow, projectFiles]);
 
   const handleProviderChange = async (value: string) => {
     const newProvider = value as ProviderType;
@@ -1623,7 +1636,7 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
     const handleChatReference = (e: Event) => {
       const customEvent = e as CustomEvent<{ fileName: string }>;
       if (customEvent.detail?.fileName) {
-        const fileRef = `@${customEvent.detail.fileName}`;
+        const fileRef = formatFileMention(customEvent.detail.fileName);
         setInput(prev => {
           const padding = prev.length > 0 && !prev.endsWith(' ') ? ' ' : '';
           return `${prev}${padding}${fileRef} `;
@@ -1682,14 +1695,19 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
     setInput(value);
     setCursorPos(pos);
 
-    // Check for @ mention
+    // Check for @ mention (including open quoted @"path with spaces)
     const textBeforeCursor = value.substring(0, pos);
     const lastAt = textBeforeCursor.lastIndexOf('@');
     const lastHash = textBeforeCursor.lastIndexOf('#');
+    const atPrefixValid = lastAt !== -1 && (lastAt === 0 || !/[A-Za-z0-9_]/.test(textBeforeCursor[lastAt - 1]));
+    const afterAt = atPrefixValid ? textBeforeCursor.substring(lastAt + 1) : '';
+    const isQuotedAt = afterAt.startsWith('"') || afterAt.startsWith("'");
+    const isOpenQuotedAt = isQuotedAt && !afterAt.slice(1).includes(afterAt[0]) && !/[\r\n]/.test(afterAt);
+    const isPlainAt = atPrefixValid && !isQuotedAt && !afterAt.includes(' ');
 
-    // Prioritize the closest trigger
-    if (lastAt !== -1 && (lastHash === -1 || lastAt > lastHash) && !textBeforeCursor.substring(lastAt).includes(' ')) {
-      const query = textBeforeCursor.substring(lastAt + 1).toLowerCase();
+    // Prioritize the closest trigger (but keep open quoted @"..." active even if it contains #)
+    if (atPrefixValid && (isOpenQuotedAt || (isPlainAt && (lastHash === -1 || lastAt > lastHash)))) {
+      const query = (isQuotedAt ? afterAt.slice(1) : afterAt).toLowerCase();
       const filtered = projectFiles.filter(f => f.toLowerCase().includes(query)).slice(0, 5);
       setFileSuggestions(filtered);
       setShowFileSuggestions(filtered.length > 0);
@@ -1709,9 +1727,12 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
 
   const handleSelectSuggestion = (value: string, type: 'file' | 'workflow') => {
     const trigger = type === 'file' ? '@' : '#';
-    const textBeforeTrigger = input.substring(0, input.lastIndexOf(trigger, cursorPos - 1));
+    const triggerIdx = input.lastIndexOf(trigger, cursorPos - 1);
+    if (triggerIdx === -1) return;
+    const textBeforeTrigger = input.substring(0, triggerIdx);
     const textAfterCursor = input.substring(cursorPos);
-    const newValue = textBeforeTrigger + trigger + value + ' ' + textAfterCursor;
+    const inserted = type === 'file' ? formatFileMention(value) : `${trigger}${value}`;
+    const newValue = textBeforeTrigger + inserted + ' ' + textAfterCursor;
     setInput(newValue);
     setShowFileSuggestions(false);
     setShowWorkflowSuggestions(false);
@@ -1721,7 +1742,7 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
       const textarea = document.querySelector('textarea');
       if (textarea) {
         textarea.focus();
-        const newPos = textBeforeTrigger.length + value.length + 2;
+        const newPos = textBeforeTrigger.length + inserted.length + 1;
         textarea.setSelectionRange(newPos, newPos);
       }
     }, 0);
@@ -2479,23 +2500,16 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
 
       // Handle @ file references and # workflow references
       let enrichedInput = textToSend;
-      const fileMentions = textToSend.match(/@(\S+)/g);
-
       const contextParts = [];
 
-      if (fileMentions && activeProject?.id) {
-        for (const mention of fileMentions) {
-          const fileName = mention.substring(1);
-          // Try to find the file in projectFiles
-          const matchedFile = projectFiles.find(f => f.toLowerCase() === fileName.toLowerCase() || f.toLowerCase().endsWith('/' + fileName.toLowerCase()));
-
-          if (matchedFile) {
-            try {
-              const content = await appApi.readMarkdownFile(activeProject.id, matchedFile);
-              contextParts.push(`\n--- FILE: ${matchedFile} ---\n${content}\n--- END FILE ---\n`);
-            } catch (err) {
-              console.warn(`Failed to read referenced file: ${matchedFile}`, err);
-            }
+      if (activeProject?.id) {
+        const matchedFiles = extractReferencedFiles(textToSend, projectFiles);
+        for (const matchedFile of matchedFiles) {
+          try {
+            const content = await appApi.readMarkdownFile(activeProject.id, matchedFile);
+            contextParts.push(`\n--- FILE: ${matchedFile} ---\n${content}\n--- END FILE ---\n`);
+          } catch (err) {
+            console.warn(`Failed to read referenced file: ${matchedFile}`, err);
           }
         }
       }

@@ -479,7 +479,7 @@ export const runtimeApi = {
     return filesApi.createFolder(projectId, folderPath);
   },
 
-  async renameFolder(projectId: string, oldPath: string, newPath: string): Promise<void> {
+  async renameFolder(projectId: string, oldPath: string, newPath: string): Promise<{ old_path: string; new_path: string } | void> {
     return filesApi.renameFolder(projectId, oldPath, newPath);
   },
 
@@ -527,12 +527,12 @@ export const runtimeApi = {
     return filesApi.exportDocument(projectId, fileName, targetPath, exportFormat);
   },
 
-  async importArtifact(projectId: string, artifactType: ArtifactType, sourcePath: string): Promise<Artifact> {
-    return artifactsApi.importArtifact(projectId, artifactType, sourcePath);
+  async importArtifact(projectId: string, artifactType: ArtifactType, sourcePath: string, subfolder?: string): Promise<Artifact> {
+    return artifactsApi.importArtifact(projectId, artifactType, sourcePath, subfolder);
   },
 
-  async convertFileToArtifact(projectId: string, fileId: string, artifactType: ArtifactType): Promise<Artifact> {
-    return artifactsApi.convertFileToArtifact(projectId, fileId, artifactType);
+  async convertFileToArtifact(projectId: string, fileId: string, artifactType: ArtifactType, subfolder?: string): Promise<Artifact> {
+    return artifactsApi.convertFileToArtifact(projectId, fileId, artifactType, subfolder);
   },
 
   async runInstallation(): Promise<InstallationResult> {
@@ -551,8 +551,16 @@ export const runtimeApi = {
     return artifactsApi.listArtifacts(projectId);
   },
 
-  async createArtifact(projectId: string, artifactType: ArtifactType, title: string): Promise<Artifact> {
-    return artifactsApi.createArtifact(projectId, artifactType, title);
+  async listArtifactFolders(projectId: string, artifactType?: ArtifactType): Promise<string[]> {
+    return artifactsApi.listArtifactFolders(projectId, artifactType);
+  },
+
+  async createArtifact(projectId: string, artifactType: ArtifactType, title: string, subfolder?: string): Promise<Artifact> {
+    return artifactsApi.createArtifact(projectId, artifactType, title, subfolder);
+  },
+
+  async moveArtifact(projectId: string, artifactId: string, targetFolder: string): Promise<Artifact> {
+    return artifactsApi.moveArtifact(projectId, artifactId, targetFolder);
   },
 
   async saveArtifact(artifact: Artifact): Promise<void> {

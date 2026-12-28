@@ -16,6 +16,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getProjectById } from '../projects.mjs';
 import { safeJoin } from '../paths.mjs';
+import { TYPE_DIRS } from '../artifacts.mjs';
 import { getEvents, upsertMemoryPack, listMemoryPacks as listPacksFromDb } from './learning-store.mjs';
 
 /**
@@ -26,7 +27,7 @@ const PACK_TYPES = {
     name: 'Workspace Style',
     description: 'Code style, naming conventions, and architecture patterns',
     filter: (event) => {
-      const types = ['feature', 'refactor', 'generation', 'prd', 'roadmap', 'user_story', 'kpi', 'launch', 'feedback', 'competitive', 'comment_fix', 'documentation', 'presentation'];
+      const types = ['feature', 'refactor', 'generation', 'prd', 'roadmap', 'user_story', 'kpi', 'launch', 'feedback', 'competitive', 'comment_fix', 'documentation', 'presentation', 'blog'];
       return types.includes(event.task_type) && event.accepted_changes;
     },
   },
@@ -117,7 +118,7 @@ function distillEvent(event, packType) {
       
       // Fallback for cold-start or legacy events where count is missing/zero but files were touched
       if (filesChanged === 0 && artifactsChanged === 0 && event.files_touched?.length > 0) {
-        const artifactDirs = ['roadmaps', 'prds', 'initiatives', 'user-stories', 'one-pagers', 'pr-faqs', 'competitive-research', 'presentations', 'insights', 'product-visions'];
+        const artifactDirs = Object.values(TYPE_DIRS);
         for (const ref of event.files_touched) {
           const firstDir = ref.split('/')[0];
           if (artifactDirs.includes(firstDir)) {

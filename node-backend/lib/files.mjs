@@ -161,19 +161,23 @@ export function parseVttToMarkdown(vttContent, fileStem) {
 }
 
 export class FileService {
-  static async importDocument(projectId, sourcePath) {
+  static async importDocument(projectId, sourcePath, options = {}) {
     if (typeof sourcePath !== 'string' || !sourcePath || sourcePath.includes('\0')) {
       const err = new Error('Invalid sourcePath');
       err.statusCode = 400;
       throw err;
     }
 
-    const project = await getProjectById(projectId);
+    const explicitTargetPath = typeof options?.targetPath === 'string' && options.targetPath
+      ? options.targetPath
+      : null;
+
+    const project = explicitTargetPath ? null : await getProjectById(projectId);
     const parsedSource = path.parse(sourcePath);
     const fileStem = sanitizeFileStem(parsedSource.name, 'document');
     const ext = parsedSource.ext.toLowerCase();
     const newFileName = `${fileStem}.md`;
-    const targetPath = await safeJoin(project.path, newFileName);
+    const targetPath = explicitTargetPath || await safeJoin(project.path, newFileName);
 
     let markdownContent = '';
 
@@ -217,7 +221,7 @@ export class FileService {
     }
 
     await fs.writeFile(targetPath, markdownContent, 'utf8');
-    return newFileName;
+    return explicitTargetPath ? targetPath : newFileName;
   }
 
   static async importTranscript(projectId, sourcePath, options = {}) {

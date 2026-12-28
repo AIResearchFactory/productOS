@@ -89,6 +89,7 @@ export function classifyText(text, filesTouched = []) {
       'presentation': 'presentation',
       'competitive': 'competitive',
       'insight': 'feedback',
+      'blog': 'blog',
     };
     for (const file of files) {
       const kind = detectArtifactKind(file);

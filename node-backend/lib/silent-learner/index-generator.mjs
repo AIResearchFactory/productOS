@@ -14,6 +14,7 @@ const ARTIFACT_TYPE_LABELS = {
   insight: 'Insights',
   presentation: 'Presentations',
   pr_faq: 'PR FAQs',
+  blog: 'Blogs',
 };
 
 

@@ -5,6 +5,7 @@ import { getProjectById } from './projects.mjs';
 import { safeJoin } from './paths.mjs';
 import { safeJsonParse } from './safe-json.mjs';
 import * as ArtifactService from './artifacts.mjs';
+import { readCommentsForPath, writeCommentsForPath } from './comments.mjs';
 
 class FileWatcherService {
   constructor() {
@@ -47,7 +48,7 @@ class FileWatcherService {
         persistent: true,
         ignoreInitial: true,
         followSymlinks: false,
-        depth: 5, // Avoid infinite recursion or very deep trees for performance
+        depth: 12, // Watch deeply nested artifact folders while ignored globs exclude heavy dirs
         awaitWriteFinish: {
           stabilityThreshold: 500,
           pollInterval: 100
@@ -71,6 +72,14 @@ class FileWatcherService {
         .on('unlink', (filePath) => {
           if (!isReady) return;
           this.handleFileEvent('unlink', projectId, filePath);
+        })
+        .on('addDir', (dirPath) => {
+          if (!isReady) return;
+          this.handleDirEvent('addDir', projectId, dirPath);
+        })
+        .on('unlinkDir', (dirPath) => {
+          if (!isReady) return;
+          this.handleDirEvent('unlinkDir', projectId, dirPath);
         })
         .on('error', (error) => console.error(`[Watcher] Error for project ${projectId}:`, error));
 
@@ -150,20 +159,10 @@ class FileWatcherService {
       // Auto-resolve comments that are no longer present in the updated file content
       if (event === 'change' || event === 'add') {
         try {
-          const commentsDir = await safeJoin(project.path, '.metadata', 'comments');
-          const sanitizedName = relativePath.replace(/\//g, '__') + '.json';
-          const commentsFilePath = await safeJoin(commentsDir, sanitizedName);
+          const { comments, exists } = await readCommentsForPath(project.path, relativePath);
 
-          let fileContentComments;
-          try {
-            fileContentComments = await fs.readFile(commentsFilePath, 'utf8');
-          } catch (e) {
-            // File doesn't exist, no comments to resolve
-          }
-
-          if (fileContentComments) {
+          if (exists && Array.isArray(comments)) {
             const content = await fs.readFile(filePath, 'utf8');
-            const comments = safeJsonParse(fileContentComments);
             let changed = false;
             const updatedComments = comments.map(c => {
               if (c.status === 'open' && c.anchorText) {
@@ -181,7 +180,7 @@ class FileWatcherService {
             });
 
             if (changed) {
-              await fs.writeFile(commentsFilePath, JSON.stringify(updatedComments, null, 2), 'utf8');
+              await writeCommentsForPath(project.path, relativePath, updatedComments);
               console.log(`[Watcher] Auto-resolved comments in ${relativePath} because their anchor text was removed or changed.`);
             }
           }
@@ -200,6 +199,34 @@ class FileWatcherService {
       }
     } catch (err) {
       console.error(`[Watcher] Error handling file event:`, err);
+    }
+  }
+
+  async handleDirEvent(event, projectId, dirPath) {
+    if (!dirPath) return;
+    try {
+      const project = await getProjectById(projectId);
+      if (!project || !project.path) return;
+
+      const canonicalProjectPath = await fs.realpath(project.path).catch(() => path.resolve(project.path));
+      const canonicalDirPath = await fs.realpath(dirPath).catch(() => path.resolve(dirPath));
+      const relativePath = path.relative(canonicalProjectPath, canonicalDirPath).replace(/\\/g, '/');
+      if (!relativePath || relativePath === '..' || relativePath.startsWith('../') || path.isAbsolute(relativePath)) {
+        return;
+      }
+
+      const folder = relativePath.split('/')[0];
+      if (relativePath.includes('/') && ArtifactService.isArtifactFolder(folder)) {
+        console.log(`[Watcher] Artifact directory (${event}) detected: ${relativePath}`);
+        if (this.orchestrator) {
+          this.orchestrator.emit('artifacts-changed', { projectId });
+        }
+        this.enqueueReconcile(projectId);
+      } else if (this.orchestrator) {
+        this.orchestrator.emit('file-changed', { projectId, fileName: `${relativePath}/`, baseName: path.basename(canonicalDirPath), event });
+      }
+    } catch (err) {
+      console.error(`[Watcher] Error handling dir event:`, err);
     }
   }
 

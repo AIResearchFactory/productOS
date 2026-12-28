@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
     ChevronDown, RotateCcw, ClipboardList, Compass, 
-    Eye, Users, Lightbulb, LayoutTemplate, MonitorPlay, Rocket, Swords 
+    Eye, Users, Lightbulb, LayoutTemplate, MonitorPlay, Rocket, Swords, Newspaper 
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GlobalSettings } from '@/api/types';
@@ -30,6 +30,8 @@ const ARTIFACT_TYPES: ArtifactTypeConfig[] = [
     { id: 'presentation', label: 'Presentation', description: 'Presentation outline template', icon: MonitorPlay, color: 'text-rose-600 bg-rose-50 dark:bg-rose-900/20 border-rose-100 dark:border-rose-800' },
     { id: 'initiative', label: 'Initiative', description: 'Strategic initiative template', icon: Rocket, color: 'text-orange-600 bg-orange-50 dark:bg-orange-900/20 border-orange-100 dark:border-orange-800' },
     { id: 'competitive_research', label: 'Competitive Research', description: 'Competitive analysis', icon: Swords, color: 'text-teal-600 bg-teal-50 dark:bg-teal-900/20 border-teal-100 dark:border-teal-800' },
+    { id: 'pr_faq', label: 'PR-FAQ', description: 'Amazon-style Press Release & FAQ', icon: ClipboardList, color: 'text-orange-600 bg-orange-50 dark:bg-orange-900/20 border-orange-100 dark:border-orange-800' },
+    { id: 'blog', label: 'Blog', description: 'Product blog post & announcement', icon: Newspaper, color: 'text-pink-600 bg-pink-50 dark:bg-pink-900/20 border-pink-100 dark:border-pink-800' },
 ];
 
 export const ArtifactSettings: React.FC<ArtifactSettingsProps> = ({ settings, setSettings }) => {

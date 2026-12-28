@@ -186,15 +186,16 @@ productOS is built around a few core components that work together to create a p
 
 ## Artifacts
 
-**What it is**: Persistent, "living" documents created by the AI (code, reports, tables).
+**What it is**: Persistent, "living" product and marketing deliverables created by the AI or authored directly (PRDs, Roadmaps, Competitive Research, User Stories, One Pagers, PR-FAQs, Presentations, Blogs, Insights).
 
-**Think of it as**: The actual deliverables of your research, stored separately from the chat history.
+**Think of it as**: The structured deliverables of your product workspace, organized by artifact type and nested subfolders separately from raw chat transcripts and general project files.
 
 **Key features**:
-- **Persistence**: Easily accessible from the project sidebar
-- **Editability**: Manually refine what the AI generates
-- **Context-linked**: Referenceable in future AI chats
-- **Portable**: Saved directly into your project's `.metadata/artifacts`
+- **Persistence**: Organized by type and nested subfolders in the **Outputs (Artifacts)** sidebar
+- **Subfolder Management**: Create, rename, and delete subfolders within any artifact category, or move artifacts between folders with automatic sidecar and comment sync
+- **Editability & Guardrails**: Rich/Raw Markdown editing with type-specific Quality Checks (including `Blog` posts)
+- **Context-linked**: Referenceable in future AI chats via `@`
+- **Portable**: Saved as `.md` + `.json` sidecars inside canonical category folders (`prds/`, `roadmaps/`, `competitive-research/`, `blogs/`, etc.) indexed by `.metadata/artifacts.json`
 
 [Learn more in the Artifacts Guide →](10-artifacts-guide.md)
 

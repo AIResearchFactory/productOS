@@ -19,7 +19,8 @@ import { getProjectSettings, saveProjectSettings, getProjectArtifactTemplates } 
 import { getContextStatus } from './lib/context-generator.mjs';
 import { clearResearchLog, getResearchLog } from './lib/research-log.mjs';
 import { createSkill, deleteSkill, getSkillById, getSkillsByCategory, getTemplate, importSkill, invalidateSkillsCache, listSkills, renderSkill, saveSkill, updateSkill, validateSkill } from './lib/skills.mjs';
-import { createArtifact, deleteArtifact, exportArtifact, getArtifact, importArtifact, convertFileToArtifact, listArtifacts, migrateArtifacts, saveArtifact, updateArtifactMetadata, reconcileArtifacts, getSidecarPath, handleFileRename } from './lib/artifacts.mjs';
+import { createArtifact, deleteArtifact, exportArtifact, getArtifact, importArtifact, convertFileToArtifact, listArtifacts, listArtifactFolders, moveArtifact, migrateArtifacts, saveArtifact, updateArtifactMetadata, reconcileArtifacts, getSidecarPath, handleFileRename, handleFolderRename, handleFolderDelete, renameProjectFolder, deleteProjectFolder, validateFolderPathInput, isSameDirectoryEntry, isCanonicalArtifactRoot, isArtifactFolder, normalizeArtifactFolder, normalizeRelativePath } from './lib/artifacts.mjs';
+import { readCommentsForPath, writeCommentsForPath } from './lib/comments.mjs';
 import { clearWorkflowSchedule, deleteWorkflow, executeWorkflow, getActiveRuns, getWorkflow, getWorkflowHistory, listWorkflows, saveWorkflow, setWorkflowSchedule, stopWorkflowExecution, validateWorkflow } from './lib/workflows.mjs';
 import { AgentOrchestrator } from './lib/orchestrator.mjs';
 import { AIService } from './lib/ai.mjs';
@@ -584,6 +585,20 @@ async function resolveProjectFilePath(projectId, fileName) {
     const error = new Error('invalid project file path');
     error.statusCode = 400;
     throw error;
+  }
+}
+
+async function isDistinctExistingTarget(sourcePath, targetPath) {
+  try {
+    const targetStat = await fs.lstat(targetPath);
+    const sourceStat = await fs.lstat(sourcePath);
+    if (await isSameDirectoryEntry(sourcePath, targetPath, sourceStat, targetStat)) {
+      return false;
+    }
+    return true;
+  } catch (err) {
+    if (err?.code === 'ENOENT') return false;
+    throw err;
   }
 }
 
@@ -1227,14 +1242,11 @@ async function handleRequest(req, res) {
         const targetFilePath = await resolveProjectFilePath(projectId, fileName);
         const canonicalRoot = await fs.realpath(project.path).catch(() => path.resolve(project.path));
         const relFile = path.relative(canonicalRoot, targetFilePath).replace(/\\/g, '/');
-        const commentsDir = await safeJoin(project.path, '.metadata', 'comments');
-        const sanitizedName = relFile.replace(/\//g, '__') + '.json';
-        const commentsFilePath = await safeJoin(commentsDir, sanitizedName);
 
         let comments = [];
-        try {
-          const fileContent = await fs.readFile(commentsFilePath, 'utf8');
-          comments = safeJsonParse(fileContent);
+        const stored = await readCommentsForPath(project.path, relFile);
+        if (stored.exists && Array.isArray(stored.comments)) {
+          comments = stored.comments;
 
           // Auto-resolve open comments whose anchor text is no longer present in the file
           try {
@@ -1256,14 +1268,12 @@ async function handleRequest(req, res) {
             });
             if (changed) {
               comments = updatedComments;
-              await fs.writeFile(commentsFilePath, JSON.stringify(comments, null, 2), 'utf8');
+              await writeCommentsForPath(project.path, relFile, comments);
               console.log(`[Server] Auto-resolved orphaned comments in ${fileName} on GET.`);
             }
           } catch {
             // File might not exist or be readable, ignore
           }
-        } catch {
-          // File does not exist, return empty array
         }
         return sendJson(res, 200, comments);
       } catch (err) {
@@ -1286,12 +1296,8 @@ async function handleRequest(req, res) {
         const targetFilePath = await resolveProjectFilePath(projectId, fileName);
         const canonicalRoot = await fs.realpath(project.path).catch(() => path.resolve(project.path));
         const relFile = path.relative(canonicalRoot, targetFilePath).replace(/\\/g, '/');
-        const commentsDir = await safeJoin(project.path, '.metadata', 'comments');
-        const sanitizedName = relFile.replace(/\//g, '__') + '.json';
-        const commentsFilePath = await safeJoin(commentsDir, sanitizedName);
 
-        await fs.mkdir(commentsDir, { recursive: true });
-        await fs.writeFile(commentsFilePath, JSON.stringify(body.comments, null, 2), 'utf8');
+        await writeCommentsForPath(project.path, relFile, body.comments);
         return sendNoContent(res, 200);
       } catch (err) {
         return sendError(res, err.statusCode || 500, `Failed to save comments: ${err.message}`);
@@ -1303,39 +1309,55 @@ async function handleRequest(req, res) {
     if (req.method === 'POST' && url.pathname === '/api/folders/create') {
       const body = await readJson(req);
       if (!body?.project_id || !body?.folder_path) return sendError(res, 400, 'project_id and folder_path are required');
-      const target = await resolveProjectFilePath(body.project_id, body.folder_path);
+      const folderNorm = validateFolderPathInput(body.folder_path);
+      if (!folderNorm) return sendError(res, 400, 'Invalid folder_path');
+      const target = await resolveProjectFilePath(body.project_id, folderNorm);
+      try {
+        const existingStat = await fs.lstat(target);
+        if (!existingStat.isDirectory()) {
+          return sendError(res, 409, 'A file already exists at this folder path');
+        }
+      } catch (err) {
+        if (err?.code !== 'ENOENT') throw err;
+      }
       await fs.mkdir(target, { recursive: true });
+      if (folderNorm.includes('/') && isArtifactFolder(folderNorm.split('/')[0])) {
+        broadcast('artifacts-changed', { projectId: body.project_id });
+      }
       return sendNoContent(res, 200);
     }
 
     if (req.method === 'POST' && url.pathname === '/api/folders/rename') {
       const body = await readJson(req);
       if (!body?.project_id || !body?.old_path || !body?.new_path) return sendError(res, 400, 'project_id, old_path and new_path are required');
-      const source = await resolveProjectFilePath(body.project_id, body.old_path);
-      const target = await resolveProjectFilePath(body.project_id, body.new_path);
-      await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.rename(source, target);
-      return sendNoContent(res, 200);
+      const result = await renameProjectFolder(body.project_id, body.old_path, body.new_path);
+      if (result.isArtifactFolder) {
+        broadcast('artifacts-changed', { projectId: body.project_id });
+      }
+      return sendJson(res, 200, { old_path: result.oldPath, new_path: result.newPath });
     }
 
     if (req.method === 'DELETE' && url.pathname === '/api/folders/delete') {
       const projectId = url.searchParams.get('project_id');
       const folderPath = url.searchParams.get('folder_path');
       if (!projectId || !folderPath) return sendError(res, 400, 'project_id and folder_path are required');
-      const project = await getProjectById(projectId);
-      const canonicalRoot = await fs.realpath(project.path).catch(() => path.resolve(project.path));
-      const target = await resolveProjectFilePath(projectId, folderPath);
-      if (target === canonicalRoot) {
-        return sendError(res, 400, 'Cannot delete project root directory');
+      const result = await deleteProjectFolder(projectId, folderPath);
+      if (result.isArtifactFolder) {
+        broadcast('artifacts-changed', { projectId });
       }
-      await fs.rm(target, { recursive: true, force: true });
       return sendNoContent(res, 200);
     }
 
     if (req.method === 'POST' && url.pathname === '/api/files/rename') {
       const body = await readJson(req);
+      if (!body?.project_id || !body?.old_name || !body?.new_name) {
+        return sendError(res, 400, 'project_id, old_name and new_name are required');
+      }
       const source = await resolveProjectFilePath(body.project_id, body.old_name);
       const target = await resolveProjectFilePath(body.project_id, body.new_name);
+      if (await isDistinctExistingTarget(source, target)) {
+        return sendError(res, 409, 'Destination file already exists');
+      }
       await fs.mkdir(path.dirname(target), { recursive: true });
       await fs.rename(source, target);
       try {
@@ -1655,11 +1677,36 @@ async function handleRequest(req, res) {
       return sendJson(res, 200, await listArtifacts(projectId));
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/artifacts/folders') {
+      const projectId = url.searchParams.get('project_id');
+      const artifactType = url.searchParams.get('artifact_type');
+      if (!projectId) return sendError(res, 400, 'project_id is required');
+      return sendJson(res, 200, await listArtifactFolders(projectId, artifactType));
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/artifacts/create') {
       const body = await readJson(req);
-      const artifact = await createArtifact(body.project_id, body.artifact_type, body.title);
+      if (!body?.project_id || !body?.artifact_type || !body?.title) {
+        return sendError(res, 400, 'project_id, artifact_type, and title are required');
+      }
+      const subfolder = body.subfolder || body.folder || '';
+      const artifact = await createArtifact(body.project_id, body.artifact_type, body.title, subfolder);
       track('artifact.created', { artifactType: body.artifact_type, source: 'manual' }, await readGlobalSettings());
       return sendJson(res, 200, artifact);
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/artifacts/move') {
+      const body = await readJson(req);
+      if (!body?.project_id || !body?.artifact_id) {
+        return sendError(res, 400, 'project_id and artifact_id are required');
+      }
+      if (body.target_folder !== undefined && body.target_folder !== null && typeof body.target_folder !== 'string') {
+        return sendError(res, 400, 'target_folder must be a string');
+      }
+      const targetFolder = body.target_folder ?? '';
+      const updated = await moveArtifact(body.project_id, body.artifact_id, targetFolder);
+      broadcast('artifacts-changed', { projectId: body.project_id });
+      return sendJson(res, 200, updated);
     }
 
     if (req.method === 'GET' && url.pathname === '/api/artifacts/get') {
@@ -1703,7 +1750,11 @@ async function handleRequest(req, res) {
 
     if (req.method === 'POST' && url.pathname === '/api/artifacts/import') {
       const body = await readJson(req);
-      const artifact = await importArtifact(body.project_id, body.artifact_type, body.source_path);
+      if (!body?.project_id || !body?.artifact_type || !body?.source_path) {
+        return sendError(res, 400, 'project_id, artifact_type, and source_path are required');
+      }
+      const subfolder = body.subfolder || body.folder || '';
+      const artifact = await importArtifact(body.project_id, body.artifact_type, body.source_path, subfolder);
       track('artifact.imported', { artifactType: body.artifact_type }, await readGlobalSettings());
       return sendJson(res, 200, artifact);
     }
@@ -1713,7 +1764,8 @@ async function handleRequest(req, res) {
       if (!body?.project_id || !body?.file_id || !body?.artifact_type) {
         return sendError(res, 400, 'project_id, file_id, and artifact_type are required');
       }
-      const artifact = await convertFileToArtifact(body.project_id, body.file_id, body.artifact_type);
+      const subfolder = body.subfolder || body.folder || '';
+      const artifact = await convertFileToArtifact(body.project_id, body.file_id, body.artifact_type, subfolder);
       track('artifact.converted', { artifactType: body.artifact_type }, await readGlobalSettings());
       return sendJson(res, 200, artifact);
     }
