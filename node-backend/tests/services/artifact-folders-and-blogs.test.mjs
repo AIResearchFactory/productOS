@@ -32,8 +32,12 @@ import {
   getCommentFolderPath,
   readCommentsForPath,
   writeCommentsForPath,
+  moveCommentsForPath,
+  removeCommentsForPath,
   renameCommentsForFolder,
+  removeCommentsForFolder,
 } from '../../../node-backend/lib/comments.mjs';
+import { watcherService } from '../../../node-backend/lib/watcher.mjs';
 import { getProjectFiles } from '../../../node-backend/lib/projects.mjs';
 import { getProjectArtifactTemplates } from '../../../node-backend/lib/project-settings.mjs';
 import { clearEnrichmentQueue, drainEnrichmentQueue } from '../../../node-backend/lib/silent-learner/enrichment.mjs';
@@ -745,6 +749,7 @@ test('Disjoint comment paths, shared legacy key guard, and rename/delete comment
   const rbArt = await createArtifact(projectId, 'blog', 'Rollback Doc', 'rb-old');
   await writeCommentsForPath(projectPath, rbArt.id, [{ id: 'c-rb-canon', text: 'must survive' }]);
   const rbLegacy = path.join(projectPath, '.metadata', 'comments', 'blogs__rb-old__legacy-only.md.json');
+  await fs.mkdir(path.dirname(rbLegacy), { recursive: true });
   await fs.writeFile(rbLegacy, JSON.stringify([{ id: 'c-rb-leg', text: 'legacy' }]), 'utf8');
   const commentsRoot = path.join(projectPath, '.metadata', 'comments');
   const blogsCommentDir = await getCommentFolderPath(projectPath, 'blogs');
@@ -919,4 +924,90 @@ test('Review fixes: importArtifact holds one manifest lock so folder rename cann
   );
   assert.strictEqual(renamedSidecar.id, renamedRel);
   assert.strictEqual(renamedSidecar.resource, renamedRel);
+});
+
+test('Review fixes: canonical v2 comment storage is isolated from legacy namespaces', async () => {
+  // 1. Root collision: notes.md canonical storage vs f_notes.md legacy-flat key
+  const notesPath = path.join(projectPath, 'notes.md');
+  const fNotesPath = path.join(projectPath, 'f_notes.md');
+  await fs.writeFile(notesPath, 'notes anchor content', 'utf8');
+  await fs.writeFile(fNotesPath, 'completely unrelated file content', 'utf8');
+
+  const notesCanonical = await writeCommentsForPath(projectPath, 'notes.md', [
+    { id: 'c-notes', text: 'Keep me', anchorText: 'notes anchor', status: 'open' },
+  ]);
+  assert.ok(notesCanonical.includes(`${path.sep}.metadata${path.sep}comments-v2${path.sep}`));
+
+  assert.strictEqual((await readCommentsForPath(projectPath, 'f_notes.md')).exists, false);
+
+  // Watcher editing f_notes.md must NOT resolve or delete notes.md's comments
+  await watcherService.handleFileEvent('change', projectId, fNotesPath);
+  const notesAfterWatcher = await readCommentsForPath(projectPath, 'notes.md');
+  assert.strictEqual(notesAfterWatcher.exists, true);
+  assert.strictEqual(notesAfterWatcher.comments[0].id, 'c-notes');
+  assert.strictEqual(notesAfterWatcher.comments[0].status, 'open');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'f_notes.md')).exists, false);
+
+  // Save, move, and remove on f_notes.md must NOT affect notes.md's canonical comments
+  await writeCommentsForPath(projectPath, 'f_notes.md', [{ id: 'c-fnotes', text: 'Own comment' }]);
+  assert.strictEqual((await readCommentsForPath(projectPath, 'notes.md')).comments[0].id, 'c-notes');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'f_notes.md')).comments[0].id, 'c-fnotes');
+
+  await moveCommentsForPath(projectPath, 'f_notes.md', 'moved/f_notes.md');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'notes.md')).comments[0].id, 'c-notes');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'moved/f_notes.md')).comments[0].id, 'c-fnotes');
+
+  await removeCommentsForPath(projectPath, 'moved/f_notes.md');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'notes.md')).comments[0].id, 'c-notes');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'moved/f_notes.md')).exists, false);
+
+  // 2. Nested collision: blogs/post.md canonical storage vs d_blogs/f_post.md legacy-nested key
+  const blogPostPath = path.join(projectPath, 'blogs', 'post.md');
+  const aliasNestedPath = path.join(projectPath, 'd_blogs', 'f_post.md');
+  await fs.mkdir(path.dirname(blogPostPath), { recursive: true });
+  await fs.mkdir(path.dirname(aliasNestedPath), { recursive: true });
+  await fs.writeFile(blogPostPath, 'blog anchor content', 'utf8');
+  await fs.writeFile(aliasNestedPath, 'different nested file', 'utf8');
+
+  await writeCommentsForPath(projectPath, 'blogs/post.md', [
+    { id: 'c-blog', text: 'Blog comment', anchorText: 'blog anchor', status: 'open' },
+  ]);
+
+  assert.strictEqual((await readCommentsForPath(projectPath, 'd_blogs/f_post.md')).exists, false);
+
+  await watcherService.handleFileEvent('change', projectId, aliasNestedPath);
+  const blogAfterWatcher = await readCommentsForPath(projectPath, 'blogs/post.md');
+  assert.strictEqual(blogAfterWatcher.exists, true);
+  assert.strictEqual(blogAfterWatcher.comments[0].id, 'c-blog');
+  assert.strictEqual(blogAfterWatcher.comments[0].status, 'open');
+
+  await renameCommentsForFolder(projectPath, 'd_blogs', 'd_blogs_renamed', ['d_blogs_renamed/f_post.md']);
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/post.md')).comments[0].id, 'c-blog');
+  assert.strictEqual((await readCommentsForPath(projectPath, 'd_blogs_renamed/f_post.md')).exists, false);
+
+  await removeCommentsForFolder(projectPath, 'd_blogs_renamed', ['d_blogs_renamed/f_post.md']);
+  assert.strictEqual((await readCommentsForPath(projectPath, 'blogs/post.md')).comments[0].id, 'c-blog');
+});
+
+test('Review fixes: legacy-only comment store migrates and deletes before comments-v2 exists', async () => {
+  const legacyDir = path.join(projectPath, '.metadata', 'comments');
+  const v2Dir = path.join(projectPath, '.metadata', 'comments-v2');
+  await fs.mkdir(legacyDir, { recursive: true });
+  await assert.rejects(() => fs.access(v2Dir));
+
+  const legacyFlat = path.join(legacyDir, 'blogs__old__doc.md.json');
+  await fs.writeFile(legacyFlat, JSON.stringify([{ id: 'c-leg-only', text: 'Legacy only' }]), 'utf8');
+
+  await renameCommentsForFolder(projectPath, 'blogs/old', 'blogs/new', ['blogs/new/doc.md']);
+  await assert.rejects(() => fs.access(legacyFlat));
+  const migrated = await readCommentsForPath(projectPath, 'blogs/new/doc.md');
+  assert.strictEqual(migrated.exists, true);
+  assert.strictEqual(migrated.comments[0].id, 'c-leg-only');
+
+  // Legacy-only removal also works when comments-v2 does not exist
+  await fs.rm(v2Dir, { recursive: true, force: true });
+  const legacyFlatDel = path.join(legacyDir, 'blogs__del__doc.md.json');
+  await fs.writeFile(legacyFlatDel, JSON.stringify([{ id: 'c-leg-del', text: 'Delete me' }]), 'utf8');
+  await removeCommentsForFolder(projectPath, 'blogs/del', ['blogs/del/doc.md']);
+  await assert.rejects(() => fs.access(legacyFlatDel));
 });
