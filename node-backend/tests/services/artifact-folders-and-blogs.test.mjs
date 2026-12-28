@@ -1012,7 +1012,7 @@ test('Review fixes: legacy-only comment store migrates and deletes before commen
   await assert.rejects(() => fs.access(legacyFlatDel));
 });
 
-test('Review fixes: enrichRelational rereads latest sidecar under lock before merging sourceRefs', async () => {
+test('Review fixes: enrichRelational rereads latest sidecar under lock before merging sourceRefs', async (t) => {
   // Use a dedicated projectId so sidecarScanCache (5s TTL keyed by projectId) from earlier tests doesn't mask these files
   const relProjectId = 'test-proj-enrich-reread';
   const relProjectPath = path.join(tempProjectsDir, relProjectId);
@@ -1040,6 +1040,36 @@ test('Review fixes: enrichRelational rereads latest sidecar under lock before me
   initialSidecarB.silentLearner = { ...(initialSidecarB.silentLearner || {}), relatedConcepts: ['launch'] };
   await fs.writeFile(sidecarBPath, JSON.stringify(initialSidecarB, null, 2), 'utf8');
 
+  const resolvedSidecarBPath = path.resolve(sidecarBPath);
+  const canonicalSidecarBPath = await fs.realpath(sidecarBPath);
+  const originalReadFile = fs.readFile.bind(fs);
+
+  let markOriginalSidecarBRead;
+  const originalSidecarBReadPromise = new Promise((resolve) => {
+    markOriginalSidecarBRead = resolve;
+  });
+  let sidecarBReadCount = 0;
+
+  const readFileMock = t.mock.method(fs, 'readFile', async (...args) => {
+    const result = await originalReadFile(...args);
+    const targetPath =
+      typeof args[0] === 'string'
+        ? path.resolve(args[0])
+        : args[0] instanceof URL
+          ? path.resolve(fileURLToPath(args[0]))
+          : '';
+    if (targetPath === resolvedSidecarBPath || targetPath === canonicalSidecarBPath) {
+      sidecarBReadCount += 1;
+      if (sidecarBReadCount === 1) {
+        const parsed = JSON.parse(Buffer.isBuffer(result) ? result.toString('utf8') : String(result));
+        if (parsed.title === initialSidecarB.title && !parsed.sourceRefs.includes('manual-ref.md')) {
+          markOriginalSidecarBRead();
+        }
+      }
+    }
+    return result;
+  });
+
   let releaseBarrier;
   const barrierPromise = new Promise((resolve) => {
     releaseBarrier = resolve;
@@ -1053,24 +1083,46 @@ test('Review fixes: enrichRelational rereads latest sidecar under lock before me
     markLockHeld();
     await barrierPromise;
   });
-  await lockHeldPromise;
 
-  const relPromise = enrichRelational(relProjectId, artA.id, sidecarA);
-  // Wait until enrichRelational has scanned artB and is queued on withManifestLock
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  try {
+    await lockHeldPromise;
 
-  // Simulate concurrent metadata update to artB's sidecar while lock is held
-  const updatedSidecarB = {
-    ...initialSidecarB,
-    title: 'Updated Launch Retrospective',
-    confidence: 0.95,
-    sourceRefs: ['existing-ref.md', 'manual-ref.md'],
-  };
-  await fs.writeFile(sidecarBPath, JSON.stringify(updatedSidecarB, null, 2), 'utf8');
+    const relPromise = enrichRelational(relProjectId, artA.id, sidecarA);
+    // Wait until enrichRelational has actually read artifact B's original sidecar contents
+    let readWaitTimer;
+    try {
+      await Promise.race([
+        originalSidecarBReadPromise,
+        relPromise.then(() => {
+          throw new Error('enrichRelational completed before reading original sidecar B');
+        }),
+        new Promise((_, reject) => {
+          readWaitTimer = setTimeout(() => {
+            reject(new Error('Timed out waiting for enrichRelational to read original sidecar B'));
+          }, 5000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(readWaitTimer);
+    }
 
-  releaseBarrier();
-  await Promise.all([holderPromise, relPromise]);
+    // Simulate concurrent metadata update to artB's sidecar while lock is held
+    const updatedSidecarB = {
+      ...initialSidecarB,
+      title: 'Updated Launch Retrospective',
+      confidence: 0.95,
+      sourceRefs: ['existing-ref.md', 'manual-ref.md'],
+    };
+    await fs.writeFile(sidecarBPath, JSON.stringify(updatedSidecarB, null, 2), 'utf8');
 
+    releaseBarrier();
+    await Promise.all([holderPromise, relPromise]);
+  } finally {
+    releaseBarrier();
+    readFileMock.mock.restore();
+  }
+
+  assert.ok(sidecarBReadCount >= 2, 'enrichRelational should reread sidecar B under lock');
   const finalSidecarB = JSON.parse(await fs.readFile(sidecarBPath, 'utf8'));
   assert.strictEqual(finalSidecarB.title, 'Updated Launch Retrospective');
   assert.strictEqual(finalSidecarB.confidence, 0.95);
