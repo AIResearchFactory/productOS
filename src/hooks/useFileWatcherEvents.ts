@@ -39,6 +39,7 @@ export function useFileWatcherEvents({
     const artifactsDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
     const workflowsDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
     const projectGenerationRef = useRef(0);
+    const folderRequestSeqRef = useRef(0);
 
     const clearProjectDebounceTimers = () => {
         if (fileDebounceTimerRef.current) {
@@ -64,6 +65,7 @@ export function useFileWatcherEvents({
 
     useEffect(() => {
         projectGenerationRef.current += 1;
+        folderRequestSeqRef.current += 1;
         clearProjectDebounceTimers();
     }, [activeProject?.id]);
 
@@ -89,8 +91,13 @@ export function useFileWatcherEvents({
                     }
                 }).catch(() => {});
                 if (setArtifactFolders) {
+                    const folderRequestSeq = ++folderRequestSeqRef.current;
                     appApi.listArtifactFolders(projectId).then(folders => {
-                        if (activeProjectRef.current?.id === projectId && projectGenerationRef.current === generation) {
+                        if (
+                            activeProjectRef.current?.id === projectId &&
+                            projectGenerationRef.current === generation &&
+                            folderRequestSeqRef.current === folderRequestSeq
+                        ) {
                             setArtifactFolders(folders);
                         }
                     }).catch(() => {});
@@ -209,8 +216,13 @@ export function useFileWatcherEvents({
                                 }
                             }).catch(console.error);
                             if (setArtifactFolders) {
+                                const folderRequestSeq = ++folderRequestSeqRef.current;
                                 appApi.listArtifactFolders(projectId).then(folders => {
-                                    if (activeProjectRef.current?.id === projectId && projectGenerationRef.current === generation) {
+                                    if (
+                                        activeProjectRef.current?.id === projectId &&
+                                        projectGenerationRef.current === generation &&
+                                        folderRequestSeqRef.current === folderRequestSeq
+                                    ) {
                                         setArtifactFolders(folders);
                                     }
                                 }).catch(console.error);
@@ -234,8 +246,13 @@ export function useFileWatcherEvents({
                                 }
                             }).catch(console.error);
                             if (setArtifactFolders) {
+                                const folderRequestSeq = ++folderRequestSeqRef.current;
                                 appApi.listArtifactFolders(projectId).then(folders => {
-                                    if (activeProjectRef.current?.id === projectId && projectGenerationRef.current === generation) {
+                                    if (
+                                        activeProjectRef.current?.id === projectId &&
+                                        projectGenerationRef.current === generation &&
+                                        folderRequestSeqRef.current === folderRequestSeq
+                                    ) {
                                         setArtifactFolders(folders);
                                     }
                                 }).catch(console.error);

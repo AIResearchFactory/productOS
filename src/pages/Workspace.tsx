@@ -879,7 +879,9 @@ export default function Workspace() {
     if (!originatingProject) return;
     const originatingProjectId = originatingProject.id;
     const folderNorm = normalizeFolderPath(folderPath);
+    const lockId = beginEditorPathTransition({ projectId: originatingProjectId, folderPrefix: `${folderNorm}/` });
     try {
+      await flushOpenEditor({ projectId: originatingProjectId, folderPrefix: `${folderNorm}/` });
       await appApi.deleteFolder(originatingProjectId, folderNorm);
       if (activeProjectRef.current?.id === originatingProjectId) {
         suppressEditorUnmountFlush({ projectId: originatingProjectId, folderPrefix: `${folderNorm}/` });
@@ -903,6 +905,8 @@ export default function Workspace() {
         description: error instanceof Error ? error.message : String(error),
         variant: 'destructive',
       });
+    } finally {
+      endEditorPathTransition(lockId);
     }
   };
 
@@ -2696,22 +2700,24 @@ export default function Workspace() {
         if (loaded.length > 0) setSkills(loaded);
       }).catch(() => {});
     }
-    if (activeProject?.id && activeProject.id !== 'new-project') {
+    const requestedProjectId = activeProject?.id;
+    if (requestedProjectId && requestedProjectId !== 'new-project') {
         try {
-            const files = await appApi.getProjectFiles(activeProject.id, 'mtime');
+            const files = await appApi.getProjectFiles(requestedProjectId, 'mtime');
             const docs = files.map((f: string) => ({ id: f, name: f, type: 'document', content: '' }));
-            loadedProjectIdsRef.current.add(activeProject.id);
-            setProjects(prev => prev.map((p: WorkspaceProject) => p.id === activeProject.id ? { ...p, documents: docs } : p));
-            setActiveProject(prev => prev?.id === activeProject.id ? { ...prev, documents: docs } : prev);
+            loadedProjectIdsRef.current.add(requestedProjectId);
+            setProjects(prev => prev.map((p: WorkspaceProject) => p.id === requestedProjectId ? { ...p, documents: docs } : p));
+            setActiveProject(prev => prev?.id === requestedProjectId ? { ...prev, documents: docs } : prev);
             const [w, a, folders] = await Promise.all([
-              appApi.getProjectWorkflows(activeProject.id),
-              appApi.listArtifacts(activeProject.id),
-              appApi.listArtifactFolders(activeProject.id).catch(() => [] as string[]),
+              appApi.getProjectWorkflows(requestedProjectId),
+              appApi.listArtifacts(requestedProjectId),
+              appApi.listArtifactFolders(requestedProjectId).catch(() => [] as string[]),
             ]);
+            if (activeProjectRef.current?.id !== requestedProjectId) return;
             setWorkflows(w);
             setArtifacts(a);
             setArtifactFolders(folders);
-            window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: activeProject.id } }));
+            window.dispatchEvent(new CustomEvent('productos:project-files-changed', { detail: { projectId: requestedProjectId } }));
         } catch (e) {
             console.error('Refresh fallback failed:', e);
         }
