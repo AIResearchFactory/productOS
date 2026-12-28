@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.2] - 2026-12-28
+
+### Added
+- **Blog Artifact Type**: Added `blog` (`blogs/`) as a first-class artifact type across backend storage, manifest reconciliation, quality guardrails, workspace UI, and documentation.
+- **Artifact Sub-folders**: Added nested subfolder support within artifact categories, including creating/renaming/deleting subfolders, moving artifacts between folders, and hierarchical sidebar navigation.
+- **Landing & SEO Improvements**: Added the ProductOS vs Claude comparison page (`vs-claude.html`), `1200x630` Open Graph card, `llms-full.txt`, updated SEO/disclosure metadata, and download event tracking continuity.
+
+### Fixed
+- **Artifact, Enrichment & Comment Reliability**: Guarded sidecar collisions, switched to atomic manifest writes, locked artifact import flow, merged latest sidecar state under lock during relational enrichment, preserved canonical `artifactType` on enrichment and moves, isolated canonical v2 comment storage from legacy namespaces, guarded stale folder refreshes, and drained pending editor saves before folder deletion.
+- **Chat File Mentions**: Added support for file mention paths containing spaces, encoded parentheses in peek URLs, stripped escaped trailing punctuation, and handled `#` inside quoted mentions.
+- **UI & Sidebar**: Kept dropdown menus within viewport bounds, guarded chat file refresh races, and preserved sidebar rename paths.
+- **Security**: Resolved `semver` and transitive npm audit vulnerabilities via scoped dependency overrides.
+
+### Maintenance
+- Bumped version to `0.5.2` in `package.json`, `package-lock.json`, `CREDITS.md`, and landing page JSON-LD metadata.
+
 ## [0.5.1] - 2026-11-22
 
 ### Added
