@@ -114,7 +114,7 @@ export function formatFileMention(filePath) {
 export function encodePeekPath(filePath) {
   return String(filePath)
     .split('/')
-    .map((segment) => encodeURIComponent(segment))
+    .map((segment) => encodeURIComponent(segment).replace(/\(/g, '%28').replace(/\)/g, '%29'))
     .join('/');
 }
 
@@ -259,11 +259,9 @@ export function replaceFileMentionsWithPeekLinks(text, projectFiles = []) {
             const stripped = unescaped.replace(TRAILING_PUNCT_RE, '');
             if (stripped && stripped !== unescaped) {
               const strippedTarget = findMatchingProjectFile(stripped, projectFiles);
-              if (strippedTarget || projectFiles.length === 0) {
-                displayPath = stripped;
-                targetPath = strippedTarget || stripped;
-                trailing = unescaped.slice(stripped.length);
-              }
+              displayPath = stripped;
+              targetPath = strippedTarget || stripped;
+              trailing = unescaped.slice(stripped.length);
             }
           }
 

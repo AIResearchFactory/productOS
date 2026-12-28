@@ -1705,8 +1705,8 @@ export default function ChatPanel({ activeProject, skills = [], onToggleChat, wo
     const isOpenQuotedAt = isQuotedAt && !afterAt.slice(1).includes(afterAt[0]) && !/[\r\n]/.test(afterAt);
     const isPlainAt = atPrefixValid && !isQuotedAt && !afterAt.includes(' ');
 
-    // Prioritize the closest trigger
-    if (atPrefixValid && (lastHash === -1 || lastAt > lastHash) && (isOpenQuotedAt || isPlainAt)) {
+    // Prioritize the closest trigger (but keep open quoted @"..." active even if it contains #)
+    if (atPrefixValid && (isOpenQuotedAt || (isPlainAt && (lastHash === -1 || lastAt > lastHash)))) {
       const query = (isQuotedAt ? afterAt.slice(1) : afterAt).toLowerCase();
       const filtered = projectFiles.filter(f => f.toLowerCase().includes(query)).slice(0, 5);
       setFileSuggestions(filtered);

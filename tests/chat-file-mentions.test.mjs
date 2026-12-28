@@ -27,10 +27,10 @@ test('formatFileMention quotes paths with spaces and leaves plain paths unquoted
   assert.equal(formatFileMention(''), '@');
 });
 
-test('encodePeekPath and decodePeekPath round-trip spaced paths', () => {
-  const pathWithSpaces = 'blogs/q3 launch/post #1.md';
+test('encodePeekPath and decodePeekPath round-trip spaced paths and parentheses', () => {
+  const pathWithSpaces = 'blogs/q3 launch/post #1 (final).md';
   const encoded = encodePeekPath(pathWithSpaces);
-  assert.equal(encoded, 'blogs/q3%20launch/post%20%231.md');
+  assert.equal(encoded, 'blogs/q3%20launch/post%20%231%20%28final%29.md');
   assert.equal(decodePeekPath(encoded), pathWithSpaces);
   assert.equal(decodePeekPath('%E0%A4%A'), '%E0%A4%A');
 });
@@ -106,6 +106,11 @@ test('replaceFileMentionsWithPeekLinks encodes peek URLs and preserves whitespac
   assert.equal(
     replaceFileMentionsWithPeekLinks('See @blogs/q3\\ launch/post.md?', PROJECT_FILES),
     'See [@blogs/q3 launch/post.md](peek://blogs/q3%20launch/post.md)?'
+  );
+
+  assert.equal(
+    replaceFileMentionsWithPeekLinks('See @missing\\ file.md?', PROJECT_FILES),
+    'See [@missing file.md](peek://missing%20file.md)?'
   );
 
   assert.equal(
